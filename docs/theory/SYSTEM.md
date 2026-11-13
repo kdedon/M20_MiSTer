@@ -35,12 +35,12 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | 8 | Twin RS-232 card | `cfg_twin` |
 | 10:9 | Serial port | `ser_sel`: UART on the mainboard, twin A or twin B |
 | 11 | APB 8086 card | `cfg_apb` |
-| 13:12 | Keyboard | `kbd_layout` national code: US 4, UK 3, Italian 0, German 1 |
+| 15:12 | Keyboard | `kbd_layout` national code: US 4, UK 3, Italian 0, German 1, French 2, Spanish 5, Portuguese 6, Swedish/Finnish 7, Danish 8, Norwegian 11, Swiss French 13, Swiss German 14 |
 | 122:121 | Aspect ratio | `VIDEO_ARX/ARY` |
 
 `S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); `F1`
 (index 1) loads a boot ROM, `F2` (index 2) the extension sockets, `F3`
-(index 3) the APB image. `v,6` names the settings file `M20_v6.CFG`.
+(index 3) the APB image. `v,7` names the settings file `M20_v7.CFG`.
 
 The card and jumper options are read at reset, as the board reads its
 jumpers: `cfg_code`, `cfg_za`, `cfg_spare1`, `cfg_ieee`, `cfg_twin` and
@@ -275,7 +275,7 @@ reads throughout. No fit or Fmax numbers are recorded in the repository.
 | `hps_rst` power-on sequence (`status[0]` seen High then Low) | relies on Main holding the reset bit through the start-up mounts |
 | 100 ms quiet flush, 32-block runs | chosen for the hps_io block rate; not a hardware property |
 | Hard disk `bpc = 99` and `UMAX = 99` | the card's fixed 6 x 33 x 256 B geometry ([HARDDISK.md](HARDDISK.md)) |
-| Keyboard national codes (US 4, UK 3, Italian 0, German 1) | Service Manual keyboard jumper table and the PCOS SL list |
+| Keyboard national codes | Service Manual keyboard jumper table and the PCOS SL list |
 | Audio amplitude 0x1800 | arbitrary |
 
 ## 10. Verification

@@ -2,8 +2,8 @@
 // 8251 only through kbd_txd / kbd_rxd: 1200 baud, 8 data, 2 stop, no parity.
 //
 // Commands (one byte from the M20):
-//   0x03  reply {layout, 4'hF}: high nibble = national layout (0 Italian,
-//         1 German, 3 UK, 4 US), low nibble nonzero = self-test OK
+//   0x03  reply {layout, 4'hF}: high nibble = national code (the SL
+//         number), low nibble nonzero = self-test OK
 //   0x0A  bell: `beep` toggles at 3100 Hz for BEEP_MS, no reply
 //   0x80  reply 0x80 (the ROM's VI test)
 //   other ignored
@@ -63,13 +63,28 @@
 // key carrying the unshifted legend.  \ is a character key; F1 stays S1.
 // UK has no pound sign or not-sign: Shift+3 gives #, Shift+` gives `.
 //
-// Layout 1 (German) maps a QWERTZ PC keyboard by position.  Keys whose
-// M20 code differs from the Italian map:
-//   PC key (US name)  W   Z   Y   M   ;   '   ,   .   /
-//   M20               18  1B  1A  0E  2A  2B  2D  2E  2F
-//   legend            w   y   z   m   o-uml a-uml ,; .: -_
-// The M20 lacks the degree sign and has ^ on Shift+#, ' on the acute key:
-// ^ (and Shift+^) sends Shift+2C, # sends 2C, Shift+# sends 27 (').
+// The national layouts (1 German, 2 French, 5 Spanish, 6 Portuguese,
+// 7 Swedish/Finnish, 8 Danish, 11 Norwegian, 13 Swiss French, 14 Swiss
+// German) map the PC keyboard by position.  Keys whose M20 code differs
+// from the Italian map:
+//   PC key (US name)  W   Z   Y   M   ;   '   \   ,   .   /
+//   M20               18  1B  1A  0E  2A  2B  2C  2D  2E  2F
+// A PC legend found on another M20 key sends that key; a legend the M20
+// lacks sends the M20 key at its position.  The key left of 1 has no M20
+// position: it sends its legend if the M20 has it, else nothing.
+//   layout  PC key  legends      sends (M20 key, + = shifted)
+//   DE      `       ^ degree     +2C +2C
+//           \       # '          2C 27
+//   FR      1       & 1          +2C +1D
+//           ]       $ pound      29 1D
+//           \       * micro      +29 +2C
+//   ES      =       inv-! inv-?  +2B +28
+//           [       ` ^          27 +27
+//           \       c-ced C-ced  28 +2C
+//   PT      [       + *          29 +29
+//           ]       acute `      29 27
+//           \       ~ ^          2C +27
+//   CH      `       section deg  29 29
 `default_nettype none
 module m20_kbd #(
   parameter int CLK_HZ  = 48_000_000,
@@ -80,7 +95,7 @@ module m20_kbd #(
   input  logic        clk,
   input  logic        rst_n,
   input  logic [10:0] ps2_key,
-  input  logic [3:0]  kbd_layout,     // national layout jumpers P14-P17: 0 IT, 1 DE, 3 UK, 4 US
+  input  logic [3:0]  kbd_layout,     // national code jumpers P14-P17 (the SL number)
   input  logic        kbd_txd,        // from the keyboard 8251 TxD
   output logic        kbd_rxd,        // to the keyboard 8251 RxD
   output logic        beep,
@@ -238,8 +253,27 @@ module m20_kbd #(
     endcase
   end
 
-  localparam logic [3:0] LAY_DE = 4'd1;
-  wire german = kbd_layout == LAY_DE;
+  localparam logic [3:0] LAY_DE  = 4'd1;
+  localparam logic [3:0] LAY_FR  = 4'd2;
+  localparam logic [3:0] LAY_UK  = 4'd3;
+  localparam logic [3:0] LAY_US  = 4'd4;
+  localparam logic [3:0] LAY_ES  = 4'd5;
+  localparam logic [3:0] LAY_PT  = 4'd6;
+  localparam logic [3:0] LAY_SE  = 4'd7;
+  localparam logic [3:0] LAY_DK  = 4'd8;
+  localparam logic [3:0] LAY_NO  = 4'd11;
+  localparam logic [3:0] LAY_CHF = 4'd13;
+  localparam logic [3:0] LAY_CHD = 4'd14;
+  localparam logic [6:0] NO_KEY  = 7'h7F;
+
+  logic positional;
+  always_comb begin
+    unique case (kbd_layout)
+      LAY_DE, LAY_FR, LAY_ES, LAY_PT, LAY_SE, LAY_DK, LAY_NO, LAY_CHF, LAY_CHD:
+               positional = 1'b1;
+      default: positional = 1'b0;
+    endcase
+  end
 
   logic       map_hit;
   logic [7:0] map_code;
@@ -320,25 +354,24 @@ module m20_kbd #(
       9'h14A: map_code = 8'hD3;   // KP /
       default: map_hit = 1'b0;
     endcase
-    if (german) begin
+    if (positional) begin
       unique case (key)
         9'h01D:  map_code = 8'h18;   // W
-        9'h01A:  map_code = 8'h1B;   // Y
-        9'h035:  map_code = 8'h1A;   // Z
+        9'h01A:  map_code = 8'h1B;   // Z
+        9'h035:  map_code = 8'h1A;   // Y
         9'h03A:  map_code = 8'h0E;   // M
-        9'h04C:  map_code = 8'h2A;   // o-umlaut
-        9'h052:  map_code = 8'h2B;   // a-umlaut
-        9'h041:  map_code = 8'h2D;   // , ;
-        9'h049:  map_code = 8'h2E;   // . :
-        9'h04A:  map_code = 8'h2F;   // - _
+        9'h04C:  map_code = 8'h2A;   // ;
+        9'h052:  map_code = 8'h2B;   // '
+        9'h05D:  map_code = 8'h2C;   // \
+        9'h041:  map_code = 8'h2D;   // ,
+        9'h049:  map_code = 8'h2E;   // .
+        9'h04A:  map_code = 8'h2F;   // /
         default: ;
       endcase
     end
   end
 
   // English legends as table codes: M20 key, +0x30 when shifted.
-  localparam logic [3:0] LAY_UK = 4'd3;
-  localparam logic [3:0] LAY_US = 4'd4;
   wire english = (kbd_layout == LAY_UK) | (kbd_layout == LAY_US);
   wire uk      = kbd_layout == LAY_UK;
 
@@ -400,11 +433,26 @@ module m20_kbd #(
       default: en_hit = 1'b0;
     endcase
     if (en_hit && en_hi == 7'h00) en_hi = en_lo + 7'h30;
-    if (german) begin
+    // National fix-ups, tabulated in the header.
+    if (positional) begin
       en_hit = 1'b1;
-      unique case (key)
-        9'h00E:  begin en_lo = 7'h5C; en_hi = 7'h5C; end           // ^
-        9'h05D:  begin en_lo = 7'h2C; en_hi = 7'h27; end           // # '
+      unique case ({kbd_layout, key})
+        {LAY_DE, 9'h00E}:  begin en_lo = 7'h5C; en_hi = 7'h5C; end
+        {LAY_DE, 9'h05D}:  begin en_lo = 7'h2C; en_hi = 7'h27; end
+        {LAY_FR, 9'h016}:  begin en_lo = 7'h5C; en_hi = 7'h4D; end
+        {LAY_FR, 9'h05B}:  begin en_lo = 7'h29; en_hi = 7'h1D; end
+        {LAY_FR, 9'h05D}:  begin en_lo = 7'h59; en_hi = 7'h5C; end
+        {LAY_ES, 9'h055}:  begin en_lo = 7'h5B; en_hi = 7'h58; end
+        {LAY_ES, 9'h054}:  begin en_lo = 7'h27; en_hi = 7'h57; end
+        {LAY_ES, 9'h05D}:  begin en_lo = 7'h28; en_hi = 7'h5C; end
+        {LAY_PT, 9'h054}:  begin en_lo = 7'h29; en_hi = 7'h59; end
+        {LAY_PT, 9'h05B}:  begin en_lo = 7'h29; en_hi = 7'h27; end
+        {LAY_PT, 9'h05D}:  begin en_lo = 7'h2C; en_hi = 7'h57; end
+        {LAY_CHF, 9'h00E},
+        {LAY_CHD, 9'h00E}: begin en_lo = 7'h29; en_hi = 7'h29; end
+        {LAY_FR, 9'h00E}, {LAY_ES, 9'h00E}, {LAY_PT, 9'h00E},
+        {LAY_SE, 9'h00E}, {LAY_DK, 9'h00E}, {LAY_NO, 9'h00E}:
+                           begin en_lo = NO_KEY; en_hi = NO_KEY; end
         default: en_hit = 1'b0;
       endcase
     end
@@ -412,7 +460,8 @@ module m20_kbd #(
 
   // Plain and SHIFT send the legend's code as is; CTRL and COMMAND add
   // their offset to the key under the unshifted legend.
-  wire       en_key  = (english | german) & en_hit;
+  wire       en_key  = (english | positional) & en_hit;
+  wire       en_none = en_key & (en_lo == NO_KEY);
   wire       shift_m = (mods == 4'h4) | (mods == 4'h8) | (mods == 4'hC);
   wire [6:0] en_lo_k = (en_lo >= 7'h30) ? en_lo - 7'h30 : en_lo;
   logic [7:0] code;
@@ -432,7 +481,7 @@ module m20_kbd #(
 
   wire fifo_full  = wp_q == (rp_q ^ {1'b1, {AW{1'b0}}});
   wire fifo_empty = wp_q == rp_q;
-  wire key_v      = ev & press & (map_hit | en_key);
+  wire key_v      = ev & press & (map_hit | en_key) & ~en_none;
   wire push       = key_v & ~fifo_full;
   wire pop        = tx_start & ~tx_from_rep;
 
