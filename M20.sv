@@ -39,7 +39,7 @@ assign USER_OUT  = 7'h7F;
 //   8       twin RS-232 card
 //   10:9    serial port on the UART: mainboard, twin A, twin B
 //   11      APB 1086 8086 card
-//   13:12   keyboard layout
+//   15:12   keyboard layout
 //   122:121 aspect ratio
 //////////////////////////////////////////////////////////////////
 
@@ -59,7 +59,7 @@ localparam CONF_STR = {
 	"-;",
 	"O[3:1],Configuration,B/W 128K cards,B/W 32K cards,B/W no cards,4 colours 32K,4 colours 128K,8 colours 32K,8 colours 128K;",
 	"O[6:4],Jumpers ZA/SPARE1,2.x 320K drives,2.x 640K drives,2.x 160K drives,2.x ask drive type,1.x full tests,1.x skip tests;",
-	"O[13:12],Keyboard,US,UK,Italian,German;",
+	"O[15:12],Keyboard,US,UK,Italian,German,French,Spanish,Portuguese,Swedish/Finnish,Danish,Norwegian,Swiss French,Swiss German;",
 	"-;",
 	"O[7],IEEE-488 card,Off,On;",
 	"O[8],Twin RS-232 card,Off,On;",
@@ -72,7 +72,7 @@ localparam CONF_STR = {
 	"F2,ROMBIN,Load extension ROM;",
 	"F3,ROM,Load APB ROM;",
 	"R[0],Reset;",
-	"v,6;",
+	"v,7;",
 	"V,v",`BUILD_DATE
 };
 
@@ -316,10 +316,24 @@ disk_stream #(.UMAX(99)) u_disk_stream (
 
 ///////////////////////   CORE   /////////////////////////////////
 
-// Keyboard national code (P14-P17 jumpers): US 4, UK 3, Italian 0, German 1.
-wire [3:0] kbd_layout = (status[13:12] == 2'd0) ? 4'd4 :
-                        (status[13:12] == 2'd1) ? 4'd3 :
-                        (status[13:12] == 2'd2) ? 4'd0 : 4'd1;
+// Keyboard national code (P14-P17 jumpers, the SL number).
+reg [3:0] kbd_layout;
+always @(*) begin
+	case (status[15:12])
+		4'd1:    kbd_layout = 4'd3;    // UK
+		4'd2:    kbd_layout = 4'd0;    // Italian
+		4'd3:    kbd_layout = 4'd1;    // German
+		4'd4:    kbd_layout = 4'd2;    // French
+		4'd5:    kbd_layout = 4'd5;    // Spanish
+		4'd6:    kbd_layout = 4'd6;    // Portuguese
+		4'd7:    kbd_layout = 4'd7;    // Swedish/Finnish
+		4'd8:    kbd_layout = 4'd8;    // Danish
+		4'd9:    kbd_layout = 4'd11;   // Norwegian
+		4'd10:   kbd_layout = 4'd13;   // Swiss French
+		4'd11:   kbd_layout = 4'd14;   // Swiss German
+		default: kbd_layout = 4'd4;    // US
+	endcase
+end
 
 wire       ce_pix, hsync, vsync, hblank, vblank;
 wire [7:0] vid_r, vid_g, vid_b;
