@@ -19,7 +19,7 @@ Write Sector, Format Track). Seeks are instant; there is no ECC.
 |---|---|
 | `io_addr`, `io_wdata`, `io_rd`, `io_wr`, `io_rd_end`, `io_wr_end` | the I/O bus; the card decodes itself |
 | `sel`, `rdata` | this access is the card's; its byte (`cs_exp`/`exp_rdata` in `m20_core`) |
-| `intrq` | INTRQ; not connected on the mainboard (section 6) |
+| `intrq` | INTRQ; unconnected, as on the real card (section 6) |
 | `d_mounted[1:0]`, `d_readonly`, `d_size`, `d_lba`, `d_rd`, `d_wr`, `d_ack`, `d_buff_*` | `disk_stream` drive side |
 
 No parameters; the geometry is the localparams `HEADS` = 6, `SPT` = 33,
@@ -142,7 +142,7 @@ rotational model.
 | Instant seeks, SC always set | no timing in the software depends on it |
 | Format zero-fills, ignores the format bytes | the WD1000 writes the ID fields from them; the image has no IDs |
 | Drives 2 and 3 (SDH bit 4) never ready | two slots only |
-| INTRQ unconnected | `hdc_intrq` is in `m20_core`'s unused list; ROM 2.x and PCOS poll status. Whether the card drives an 8259 input on the real board is not established |
+| INTRQ unconnected | as on the real card: the G0223 controller leaves its WD1100-12 INTRQ open and its host cable pin 35 unconnected (HW2 7-42, 7-44). The IF131 bus card's strap J319 can route cable pin 35 or 36 to `*COMVI2` (8259 IR2), but nothing drives them (HW2 7-46). The ASM H-7 interrupt table lists no disk on IR2, and neither ROM 2.0f nor PCOS 4.1a unmasks IR2; both poll status. `hdc_intrq` is in `m20_core`'s unused list |
 | Status while busy returned for every register | WD1000 behaviour |
 
 ## 7. Verification
