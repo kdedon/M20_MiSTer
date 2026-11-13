@@ -160,10 +160,13 @@ A model of the keyboard's 8048, talking to U22 only through `kbd_txd`
   Italian maps letters, digits and `, ; .` by legend on the QZERTY
   layout, the rest by position; 3 UK and 4 US map PC legends onto the
   PCOS ASCII table, choosing the M20 key and shift state that give the
-  PC legend (US Shift+2 sends key 28, "@"); 1 German maps a QWERTZ
-  keyboard by position with the M20's `^`/`'` placement. The code the
-  keyboard reports is what PCOS 1.x uses to pick its table; PCOS 2.x and
-  later follow `SL`.
+  PC legend (US Shift+2 sends key 28, "@"); 1 German, 2 French, 5
+  Spanish, 6 Portuguese, 7 Swedish/Finnish, 8 Danish, 11 Norwegian, 13
+  Swiss French and 14 Swiss German map the national PC keyboard by
+  position, with a per-country fix-up table for PC legends that sit on
+  another M20 key. The code the keyboard reports is what PCOS 1.x uses
+  to pick its table; PCOS 2.x and later use the table saved on the
+  system disk.
 - **Bell.** `beep` toggles at `BEEP_HZ` for `BEEP_MS`; the shell turns it
   into audio.
 - **FIFO.** Eight entries; the line drains a byte per 9.2 ms, so the FIFO
@@ -189,11 +192,8 @@ layout.
 | CTS and DSR asserted everywhere | the MiSTer UART's modem lines are not forwarded |
 | Keyboard half-duplex rule and reply priority | the 8048 firmware is not available; inferred from the ROM's polling loops |
 | Modifier offsets +0x90/+0x60/+0x30, mixes +0 | from the keyboard code table; mixes are not documented |
-| National codes 0/1/3/4 | Service Manual jumper table and the PCOS SL list |
+| National codes | Service Manual jumper table and the PCOS SL list; M20 legends from the PCOS 3.0e `kb.all` and `font.all` |
 | Bell 3100 Hz, 50 ms | approximate |
-
-`m20_core`'s port comment lists `kbd_layout` as "0 Italian, 3 UK, 4 US";
-the German code 1 is also accepted by `m20_kbd`.
 
 ## 10. Verification
 

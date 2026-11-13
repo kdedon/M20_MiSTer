@@ -1,7 +1,7 @@
 // m20_kbd: 1200 baud 8N2 frames, the 0x03 / 0x0A / 0x80 commands, make
 // codes with the modifier offsets, replies before queued keys, no
 // transmission while a host byte is arriving, FIFO overflow, and the
-// US / UK legend maps and the German positional map.
+// US / UK legend maps and the national positional maps with their fix-ups.
 `timescale 1ns/1ps
 `default_nettype none
 module tb_kbd;
@@ -72,6 +72,21 @@ module tb_kbd;
   task automatic tap(input logic ext, input logic [7:0] code);
     key(ext, code, 1'b1);
     key(ext, code, 1'b0);
+  endtask
+
+  task automatic stap(input logic [7:0] code);
+    key(1'b0, 8'h12, 1'b1);
+    tap(1'b0, code);
+    key(1'b0, 8'h12, 1'b0);
+  endtask
+
+  // Select a layout and check its 0x03 reply.
+  task automatic national(input string what, input logic [3:0] code);
+    logic [7:0] rep = {code, 4'hF};
+    layout <= code;
+    clocks(10);
+    host_send(8'h03);
+    expect_bytes({what, " 0x03"}, '{rep}, 2);
   endtask
 
   // Expect exactly these bytes (and nothing else) within the window.
@@ -247,6 +262,92 @@ module tb_kbd;
     key(1'b0, 8'h14, 1'b1); tap(1'b0, 8'h1A); key(1'b0, 8'h14, 1'b0);  // ^Y 0x7B
     expect_bytes("German ctrl", '{8'h7B}, 2);
 
+    // ---- the other national layouts.  Expected codes are the M20 keys
+    // carrying each PC legend; ` (key left of 1) sends nothing where the
+    // M20 lacks its legends.
+    national("French", 4'h2);
+    tap(1'b0, 8'h15);                                                   // a 0x12
+    tap(1'b0, 8'h1D);                                                   // z 0x18
+    tap(1'b0, 8'h1C);                                                   // q 0x02
+    tap(1'b0, 8'h3A);                                                   // , 0x0E
+    tap(1'b0, 8'h4C);                                                   // m 0x2A
+    tap(1'b0, 8'h52);                                                   // u-grave 0x2B
+    tap(1'b0, 8'h0E);                                                   // superscript 2: none
+    expect_bytes("French letters", '{8'h12, 8'h18, 8'h02, 8'h0E, 8'h2A, 8'h2B}, 7);
+    tap(1'b0, 8'h16);                                                   // & 0x5C
+    stap(8'h16);                                                        // 1 0x4D
+    tap(1'b0, 8'h5B);                                                   // $ 0x29
+    stap(8'h5B);                                                        // pound 0x1D
+    tap(1'b0, 8'h5D);                                                   // * 0x59
+    stap(8'h5D);                                                        // micro -> & 0x5C
+    key(1'b0, 8'h14, 1'b1); tap(1'b0, 8'h16); key(1'b0, 8'h14, 1'b0);  // CTRL & 0x8C
+    expect_bytes("French fix-ups", '{8'h5C, 8'h4D, 8'h29, 8'h1D, 8'h59, 8'h5C, 8'h8C}, 8);
+
+    national("Spanish", 4'h5);
+    tap(1'b0, 8'h4C);                                                   // n-tilde 0x2A
+    tap(1'b0, 8'h1A);                                                   // z 0x1B
+    tap(1'b0, 8'h3A);                                                   // m 0x0E
+    tap(1'b0, 8'h52);                                                   // acute -> degree 0x2B
+    tap(1'b0, 8'h0E);                                                   // ordinal: none
+    expect_bytes("Spanish by position", '{8'h2A, 8'h1B, 8'h0E, 8'h2B}, 5);
+    tap(1'b0, 8'h55);                                                   // inverted ! 0x5B
+    stap(8'h55);                                                        // inverted ? 0x58
+    tap(1'b0, 8'h54);                                                   // ` 0x27
+    stap(8'h54);                                                        // ^ 0x57
+    tap(1'b0, 8'h5D);                                                   // c-cedilla 0x28
+    stap(8'h5D);                                                        // C-cedilla -> section 0x5C
+    expect_bytes("Spanish fix-ups", '{8'h5B, 8'h58, 8'h27, 8'h57, 8'h28, 8'h5C}, 7);
+
+    national("Portuguese", 4'h6);
+    tap(1'b0, 8'h4C);                                                   // c-cedilla 0x2A
+    tap(1'b0, 8'h52);                                                   // ordinal -> a-tilde 0x2B
+    tap(1'b0, 8'h4E);                                                   // ' 0x26
+    tap(1'b0, 8'h0E);                                                   // \: none
+    tap(1'b0, 8'h54);                                                   // + 0x29
+    stap(8'h54);                                                        // * 0x59
+    tap(1'b0, 8'h5B);                                                   // acute -> + 0x29
+    stap(8'h5B);                                                        // ` 0x27
+    tap(1'b0, 8'h5D);                                                   // ~ -> degree 0x2C
+    stap(8'h5D);                                                        // ^ 0x57
+    expect_bytes("Portuguese", '{8'h2A, 8'h2B, 8'h26, 8'h29, 8'h59, 8'h29, 8'h27,
+                                 8'h2C, 8'h57}, 10);
+
+    national("Swedish/Finnish", 4'h7);
+    tap(1'b0, 8'h54);                                                   // a-ring 0x28
+    tap(1'b0, 8'h4C);                                                   // o-umlaut 0x2A
+    tap(1'b0, 8'h52);                                                   // a-umlaut 0x2B
+    tap(1'b0, 8'h5D);                                                   // ' 0x2C
+    stap(8'h5D);                                                        // * 0x5C
+    tap(1'b0, 8'h55);                                                   // acute -> @ 0x27
+    tap(1'b0, 8'h0E);                                                   // section: none
+    expect_bytes("Swedish/Finnish", '{8'h28, 8'h2A, 8'h2B, 8'h2C, 8'h5C, 8'h27}, 7);
+
+    national("Danish", 4'h8);
+    tap(1'b0, 8'h4C);                                                   // ae 0x2A
+    tap(1'b0, 8'h52);                                                   // o-slash 0x2B
+    stap(8'h26);                                                        // # -> pound 0x4F
+    tap(1'b0, 8'h0E);                                                   // one-half: none
+    expect_bytes("Danish", '{8'h2A, 8'h2B, 8'h4F}, 4);
+
+    national("Norwegian", 4'hB);
+    tap(1'b0, 8'h4C);                                                   // o-slash 0x2A
+    tap(1'b0, 8'h52);                                                   // ae 0x2B
+    tap(1'b0, 8'h55);                                                   // \ -> acute 0x27
+    tap(1'b0, 8'h0E);                                                   // |: none
+    expect_bytes("Norwegian", '{8'h2A, 8'h2B, 8'h27}, 4);
+
+    for (int i = 0; i < 2; i++) begin
+      national(i == 0 ? "Swiss French" : "Swiss German", i == 0 ? 4'hD : 4'hE);
+      tap(1'b0, 8'h35);                                                 // z 0x1A
+      tap(1'b0, 8'h1A);                                                 // y 0x1B
+      tap(1'b0, 8'h54);                                                 // u-umlaut / e-grave 0x28
+      tap(1'b0, 8'h5D);                                                 // $ 0x2C
+      stap(8'h25);                                                      // c-cedilla 0x50
+      tap(1'b0, 8'h0E);                                                 // section 0x29
+      stap(8'h0E);                                                      // degree -> section 0x29
+      expect_bytes("Swiss", '{8'h1A, 8'h1B, 8'h28, 8'h2C, 8'h50, 8'h29, 8'h29}, 8);
+    end
+
     // ---- back to Italian: \ is S1 again
     layout <= 4'h0;
     clocks(10);
@@ -258,7 +359,7 @@ module tb_kbd;
   end
 
   initial begin
-    #2s;
+    #4s;
     $fatal(1, "timeout");
   end
 endmodule
