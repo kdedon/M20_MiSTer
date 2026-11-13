@@ -141,7 +141,6 @@ Known issues:
 
 - The bell from software (`PRINT CHR$(7)`) is silent on hardware, though the power-on beep sounds and simulation rings it.
 - The twin RS-232 card is untested: no PCOS program found opens its ports.
-- The hard disk card's interrupt is not connected; PCOS polls it.
 - Under ROM 2.x, CP/M-8000 shows a stray pixel row, as in MAME.
 
 How the core works: [docs/theory](docs/theory/README.md).
