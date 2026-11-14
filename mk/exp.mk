@@ -1,4 +1,5 @@
-# Expansion cards: IEEE-488 and twin RS-232 (both use the peripheral block).
+# Expansion cards: IEEE-488 and twin RS-232 (both use the peripheral block),
+# sound (vendored JT49).
 #   needs: ROOT, mk/periph.mk
 #   EXP_SRCS   RTL of the block
 #   tb-exp     card benches
@@ -6,8 +7,9 @@
 
 EXP_GOAL := $(.DEFAULT_GOAL)
 
-EXP_SRCS := $(addprefix $(ROOT)/rtl/exp/, m20_xpic.sv m20_gpib.sv m20_ieee.sv m20_twin.sv m20_cascade.sv)
-EXP_TOPS := m20_ieee m20_twin m20_cascade
+JT49_SRCS := $(addprefix $(ROOT)/rtl/vendor/jt49/, jt49_cen.v jt49_div.v jt49_noise.v jt49_eg.v jt49_exp.v jt49.v)
+EXP_SRCS := $(JT49_SRCS) $(addprefix $(ROOT)/rtl/exp/, m20_xpic.sv m20_gpib.sv m20_ieee.sv m20_twin.sv m20_cascade.sv m20_sound.sv)
+EXP_TOPS := m20_ieee m20_twin m20_cascade m20_sound
 
 .PHONY: tb-exp lint-exp
 tb-exp:

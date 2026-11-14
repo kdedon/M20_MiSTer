@@ -3,7 +3,7 @@
 RTL: `rtl/exp/m20_twin.sv` (G0221 twin RS-232 card), `m20_ieee.sv` (G0220
 IEEE-488 card), `m20_gpib.sv` (its 8291A/8292 registers), `m20_xpic.sv`
 (slave 8259 on a card), `m20_cascade.sv` (the vector mux on the
-mainboard bus).
+mainboard bus), `m20_sound.sv` (Scott Baker's AY-3-8910 card).
 
 ## 1. The cards
 
@@ -90,12 +90,42 @@ The mainboard's read capture takes `pic_rdata` in a VI-acknowledge cycle
 Z8001 exactly as the master's would. IR2 (`*COMVI2`) has no card and is
 tied Low.
 
-## 6. Timing and resources
+## 6. Sound card (`m20_sound`)
+
+From the board's schematic v0.2, decode PAL `addr.pld` and logic PAL
+`psg.pld` (github.com/sbelectronics/olivetti, `sound/`):
+
+```
+ A15-A0 = 0x43   write: AY address latch (BDIR BC1 = 11)
+                 read:  0xFD (PAL drives D0 = 1, D1 = 0)
+ A15-A0 = 0x45   write: AY data (10)   read: AY data (01)
+```
+
+All 16 address bits are decoded with *IOREQ and *DS; B/W and N/S are not.
+The ports sit in the mainboard's open U39 O2 window (0x40-0x5F). The AY
+also needs DA7-DA4 = 0 in the address byte, else it ignores data
+accesses (they read 0xFF). Writes commit at `io_wr_end`; the read data
+follows the address latch every clock.
+
+The PSG clock is bus 4 MHz (pin 76) through a 74HCT74 halving it (JP7
+1-2, JP8 2-3): `ce_usart`, 16 MHz / 8. JT49 runs with `sel = 1`, so tone
+period TP gives 2 MHz / (16 TP); period 0 acts as 1, as on the AY.
+IOA/IOB are unconnected: an input port reads 0xFF, an output port its
+latch. The PAL's *INT output has no equation and JP1 is open: no
+interrupt.
+
+The jack takes A through 1.6K to both sides, B through 1K to one side, C
+through 1K to the other, each channel loaded by 470R. The core uses
+`left = B + 5/8 A`, `right = C + 5/8 A` (10 bits, unsigned); `emu` adds
+them, shifted left 5, to the buzzer level. The schematic does not say
+which jack contact is tip; B is taken as left.
+
+## 7. Timing and resources
 
 Byte-rate logic; one KF8259 per card and two 8251s plus a KF8253 on the
-twin card.
+twin card. The sound card is one JT49 on the 2 MHz enable.
 
-## 7. Inferred and assumed
+## 8. Inferred and assumed
 
 | item | status |
 |---|---|
@@ -103,13 +133,18 @@ twin card.
 | Modem status bits D4/D6 = 1, D5/D7 = 0 | the RTL's constant; not checked with software |
 | IEEE-488 register behaviour on an empty bus | derived from the 8291A/8292 data sheets for the no-handshake case |
 | Slave ICW3 numbers 1 and 7 | what the ROM programs; `m20_cascade` hard-codes them |
+| Sound card 0x43 read D7-D2 = 1 | the 74HCT245 drives them from the idle AY bus; undefined on the board |
+| Sound card B left, C right | jack contacts not labelled |
+| JT49 envelope | 32 steps (YM2149) where the AY has 16; same period |
 
-## 8. Verification
+## 9. Verification
 
 | bench | checks |
 |---|---|
 | `tb/exp/tb_twin.sv` | `m20_twin` with the mainboard 8259 as master: decode (ports, mirrors, nothing elsewhere or with the card out), modem status, the 8253 baud timer, a byte from channel A to B over a crossed cable at 9615 baud, channel B's RxRDY vectoring through the slave on IR7 |
 | `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers on an empty bus, the slave vectoring through IR1 |
+| `tb/exp/tb_sound.sv` | `m20_sound` on the I/O bus: decode, register read-back masks, I/O ports, deselect, tone period (TP 200, 0x234, 1, 0), envelope step timing (shape 0x0D) and sawtooth period (0x08), the stereo mix |
 | `tb/core/tb_core.sv` `+twin`, `+ieee` | the ROM's and PCOS's device checks with the cards fitted |
+| `tb/core/tb_core.sv` `+sound` | logs PSG register writes from software |
 
-`make tb-exp` runs both.
+`make tb-exp` runs the three card benches.

@@ -42,6 +42,7 @@ assign USER_OUT  = 7'h7F;
 //   13      twin RS-232 card
 //   15:14   serial port on the UART: mainboard, twin A, twin B
 //   16      APB 1086 8086 card
+//   17      AY-3-8910 sound card
 //   122:121 aspect ratio
 //////////////////////////////////////////////////////////////////
 
@@ -69,6 +70,7 @@ localparam CONF_STR = {
 	"O[13],Twin RS-232 card,Off,On;",
 	"O[15:14],Serial port,Mainboard,Twin card A,Twin card B;",
 	"O[16],APB 8086 card,Off,On;",
+	"O[17],Sound card,Off,On;",
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"-;",
@@ -186,12 +188,13 @@ c900_rst_sync u_rst (.clk(clk_sys), .arst(reset_req), .pll_locked(pll_locked), .
 reg [2:0] cfg_code = 3'd6;
 reg       cfg_za     = 1'b0;
 reg       cfg_spare1 = 1'b1;
-reg       cfg_ieee, cfg_twin, cfg_apb;
+reg       cfg_ieee, cfg_twin, cfg_apb, cfg_sound;
 always @(posedge clk_sys) begin
 	if (!rst_n) begin
 		cfg_ieee <= status[12];
 		cfg_twin <= status[13];
 		cfg_apb  <= status[16];
+		cfg_sound <= status[17];
 		case (status[7:5])
 			3'd0: cfg_code <= 3'd6;   // 128K cards, B/W
 			3'd1: cfg_code <= 3'd7;   // 32K cards, B/W
@@ -347,11 +350,12 @@ end
 wire       ce_pix, hsync, vsync, hblank, vblank;
 wire [7:0] vid_r, vid_g, vid_b;
 wire       beep, led_fdd, apb_run;
+wire [9:0] snd_l, snd_r;
 
 m20_core u_core (
 	.clk(clk_sys), .rst_n(rst_n),
 	.cfg_code(cfg_code), .cfg_za(cfg_za), .cfg_spare1(cfg_spare1),
-	.cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .ser_sel(ser_sel),
+	.cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .cfg_sound(cfg_sound), .ser_sel(ser_sel),
 	.rom_wr(rom_wr), .rom_addr(ioctl_addr[15:0]), .rom_data(ioctl_dout),
 	.rom_ext(rom_ext), .rom_slot(rom_slot), .rom_start(rom_start),
 	.rom_pick(status[1]), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
@@ -371,18 +375,23 @@ m20_core u_core (
 	.ser_rts_n(ser_rts_n), .ser_dtr_n(ser_dtr_n),
 	.ce_pix(ce_pix), .vid_r(vid_r), .vid_g(vid_g), .vid_b(vid_b),
 	.hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
-	.beep(beep), .led_fdd(led_fdd)
+	.beep(beep), .snd_l(snd_l), .snd_r(snd_r), .led_fdd(led_fdd)
 );
 
 ///////////////////////   AUDIO   ////////////////////////////////
 
 // Keyboard buzzer (8048 P27): m20_kbd toggles beep at 3100 Hz during a bell.
-reg  [15:0] audio_q = 16'h0000;
-always @(posedge clk_sys) audio_q <= beep ? 16'h1800 : 16'h0000;
+// The sound card adds up to 0x33A0.
+wire [15:0] beep_lvl = beep ? 16'h1800 : 16'h0000;
+reg  [15:0] audio_l = 16'h0000, audio_r = 16'h0000;
+always @(posedge clk_sys) begin
+	audio_l <= beep_lvl + {1'b0, snd_l, 5'd0};
+	audio_r <= beep_lvl + {1'b0, snd_r, 5'd0};
+end
 
 assign AUDIO_S   = 1;
-assign AUDIO_L   = audio_q;
-assign AUDIO_R   = audio_q;
+assign AUDIO_L   = audio_l;
+assign AUDIO_R   = audio_r;
 assign AUDIO_MIX = 0;
 
 ///////////////////////   VIDEO   ////////////////////////////////
