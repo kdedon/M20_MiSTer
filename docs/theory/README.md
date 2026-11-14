@@ -13,7 +13,7 @@ fit, what is inferred, and how it is tested.
 | Floppy: FD1797 on the streamed image | [FLOPPY.md](FLOPPY.md) | `rtl/fdc/` |
 | Hard disk card (WD1000 registers) | [HARDDISK.md](HARDDISK.md) | `rtl/hdc/` |
 | 8259, 8253, 8255, 8251s, keyboard unit, buzzer, RS-232 | [PERIPHERALS.md](PERIPHERALS.md) | `rtl/periph/` |
-| Expansion cards: twin RS-232, IEEE-488, 8259 cascade | [EXPANSION.md](EXPANSION.md) | `rtl/exp/` |
+| Expansion cards: twin RS-232, IEEE-488, 8259 cascade, AY-3-8910 sound | [EXPANSION.md](EXPANSION.md) | `rtl/exp/` |
 | APB 1086 8086 card | [APB.md](APB.md) | `rtl/apb/` |
 
 ## Conventions common to every block

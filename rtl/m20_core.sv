@@ -15,6 +15,7 @@
 //                  INTRQ not wired
 //   m20_ieee       IEEE-488 card (optional), slave 8259 on IR1
 //   m20_twin       twin RS-232 card (optional), slave 8259 on IR7
+//   m20_sound      AY-3-8910 sound card (optional)
 //   m20_apb        APB 1086 8086 card (optional), bus master via /BUSREQ
 //
 // The UART (ser_*) goes to one RS-232 port, picked by ser_sel; every
@@ -32,6 +33,7 @@ module m20_core (
   input  logic             cfg_spare1,    // SPARE1 jumper, port 0x21 D4
   input  logic             cfg_ieee,      // IEEE-488 card fitted
   input  logic             cfg_twin,      // twin RS-232 card fitted
+  input  logic             cfg_sound,     // sound card fitted
   input  logic [1:0]       ser_sel,       // UART on: 0 mainboard J7, 1 twin A, 2 twin B
 
   // ROM download: boot image into slot rom_slot (rom_ext = 0) or extension
@@ -108,6 +110,8 @@ module m20_core (
   output logic             vblank,
 
   output logic             beep,
+  output logic [9:0]       snd_l,         // sound card, unsigned
+  output logic [9:0]       snd_r,
   output logic             led_fdd
 );
 
@@ -198,8 +202,8 @@ module m20_core (
   );
 
   // ------------------------------------------------------ expansion cards
-  logic        hd_sel, ieee_cs, ieee_cs16, twin_cs, twin_cs16;
-  logic [7:0]  hd_rdata, ieee_rdata, twin_rdata;
+  logic        hd_sel, ieee_cs, ieee_cs16, twin_cs, twin_cs16, snd_cs;
+  logic [7:0]  hd_rdata, ieee_rdata, twin_rdata, snd_rdata;
   logic [15:0] ieee_pic, twin_pic;
   logic [1:0]  tw_rxd, tw_txd, tw_cts_n, tw_dsr_n, tw_rts_n, tw_dtr_n;
 
@@ -218,8 +222,14 @@ module m20_core (
     .rts_n(tw_rts_n), .dtr_n(tw_dtr_n)
   );
 
-  assign cs_exp      = hd_sel || ieee_cs || twin_cs;
-  assign exp_rdata   = hd_sel ? hd_rdata : ieee_cs ? ieee_rdata : twin_rdata;
+  m20_sound u_sound (
+    .clk, .rst_n, .en(cfg_sound), .ce_psg(ce_usart),
+    .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata(io_wdata[7:0]),
+    .cs(snd_cs), .rdata(snd_rdata), .snd_l, .snd_r
+  );
+
+  assign cs_exp      = hd_sel || ieee_cs || twin_cs || snd_cs;
+  assign exp_rdata   = hd_sel ? hd_rdata : ieee_cs ? ieee_rdata : twin_cs ? twin_rdata : snd_rdata;
   assign cs_exp16    = ieee_cs16 || twin_cs16;
   assign exp_rdata16 = ieee_cs16 ? ieee_pic : twin_pic;
 
