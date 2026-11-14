@@ -13,3 +13,5 @@ KF8255 PCXT_MiSTer fa80b40 rtl/KFPC-XT/HDL/KF8255 (upstream github.com/kitune-sa
 z8086 596d9a6616b90c31f35b0d0947d4c1b11aa7a674 github.com/nand2mario/z8086 src/z8086/z8086.sv, alu.sv, README.md -> z8086/
 #   src/z8086/ucode.hex (Intel 8086 microcode, copyright unclear) is not vendored: scripts/make_apb_rom.sh fetches it into apb.rom.
 #   Local patch: rtl/apb/z8086.sv (clock enable, loadable microcode RAM), rtl/apb/z8086_alu.sv (module renamed).
+# AY-3-8910 / YM2149, GPL-3.0 (LICENSE copied):
+jt49 947e2e1a5f2d7b21c3f29847f08b49f30dc5153a github.com/jotego/jt49 hdl/jt49.v, jt49_cen.v, jt49_div.v, jt49_eg.v, jt49_exp.v, jt49_noise.v, LICENSE -> jt49/
