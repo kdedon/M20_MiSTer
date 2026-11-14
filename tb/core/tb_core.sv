@@ -23,7 +23,7 @@
 //   +romcheck (check the reset vector and the first 8 IF1 opcodes against
 //   the slot expected, then end)  +img=<file> +out=<dir> +maxclk=<n> +cfg=<n> +za=<n> +spare1=<n>
 //   +hd=<file> (hard disk 0 image)
-//   +ext=<file> (extension ROM, up to 48 KB)  +ieee +twin (cards fitted)
+//   +ext=<file> (extension ROM, up to 48 KB)  +ieee +twin +sound (cards fitted; +sound logs PSG writes)
 //   +bootkey=<c> (key pressed when the ROM first reads the keyboard data port)
 //   +stoppc=<hex> (end the run, passing, at the first IF1 of <seg>offset, e.g. 74010)
 //   +dumpmem=<clk> (DRAM dump at the first /SEGT after clk) +dumpend (DRAM dump at the end)
@@ -60,7 +60,7 @@ module tb_core;
   logic        rom_ext = 1'b0, rom_start = 1'b0, rom_slot = 1'b0, rom_pick = 1'b0;
   logic [1:0]  rom_loaded;
   logic        rom_boot;
-  logic        cfg_ieee = 1'b0, cfg_twin = 1'b0;
+  logic        cfg_ieee = 1'b0, cfg_twin = 1'b0, cfg_sound = 1'b0;
   logic [10:0] ps2_key = 11'd0;
   logic        apb_fitted = 1'b0, apb_ld_we = 1'b0, apb_run;
   logic [14:0] apb_ld_addr = '0;
@@ -125,9 +125,10 @@ module tb_core;
   // ---- machine ----
   logic ce_pix, hsync, vsync, hblank, vblank, beep, led_fdd, ser_txd, ser_rts_n, ser_dtr_n;
   logic [7:0] vid_r, vid_g, vid_b;
+  logic [9:0] snd_l, snd_r;
   m20_core dut (
     .clk(clk), .rst_n(rst_n), .cfg_code(cfg), .cfg_za(za), .cfg_spare1(spare1),
-    .cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .ser_sel(2'd0),
+    .cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .cfg_sound(cfg_sound), .ser_sel(2'd0),
     .rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data), .rom_ext(rom_ext), .rom_slot(rom_slot),
     .rom_start(rom_start), .rom_pick(rom_pick), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
     .apb_fitted(apb_fitted), .apb_ld_we(apb_ld_we), .apb_ld_addr(apb_ld_addr),
@@ -146,8 +147,12 @@ module tb_core;
     .ser_rts_n(ser_rts_n), .ser_dtr_n(ser_dtr_n),
     .ce_pix(ce_pix), .vid_r(vid_r), .vid_g(vid_g), .vid_b(vid_b),
     .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
-    .beep(beep), .led_fdd(led_fdd)
+    .beep(beep), .snd_l(snd_l), .snd_r(snd_r), .led_fdd(led_fdd)
   );
+
+  always @(posedge clk)
+    if (dut.u_sound.psg_wr)
+      $display("tb_core: PSG R%0d = %02h (clk %0d)", dut.u_sound.addr_q, dut.io_wdata[7:0], clk_n);
 
   // ---- run state ----
   string  img_file, out_dir, keys, keys_file, hd_file;
@@ -741,6 +746,7 @@ module tb_core;
     labels = !$test$plusargs("rom20");
     cfg_ieee = $test$plusargs("ieee");
     cfg_twin = $test$plusargs("twin");
+    cfg_sound = $test$plusargs("sound");
     if ($value$plusargs("stoppc=%h", code)) stoppc = code;
 
     rom_n = 0;

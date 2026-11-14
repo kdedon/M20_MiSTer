@@ -21,7 +21,7 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
  CLK_50M --> pll --> clk_sys 48 MHz, clk_ram 96 MHz
                       c900_sdram <--mem_*--> m20_core <--> video_mixer --> VGA_*
                       UART_RXD/TXD/RTS/DTR <-> m20_core (ser_*)
-                      AUDIO_L/R <-- beep        LED_DISK, LED_USER
+                      AUDIO_L/R <-- beep, snd_l/r   LED_DISK, LED_USER
 ```
 
 ### OSD status bits (`CONF_STR`)
@@ -38,6 +38,7 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | 13 | Twin RS-232 card | `cfg_twin` |
 | 15:14 | Serial port | `ser_sel`: UART on the mainboard, twin A or twin B |
 | 16 | APB 8086 card | `cfg_apb` |
+| 17 | Sound card | `cfg_sound` |
 | 122:121 | Aspect ratio | `VIDEO_ARX/ARY` |
 
 `S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); `F1`
@@ -257,7 +258,9 @@ stays only in BRAM.
   reach the machine.
 - **Audio.** `beep` (the keyboard unit's 3100 Hz tone) becomes a signed
   16-bit square wave of amplitude 0x1800 on both channels (`AUDIO_S = 1`,
-  `AUDIO_MIX = 0`).
+  `AUDIO_MIX = 0`). The sound card's `snd_l`/`snd_r` (0-413) are added,
+  shifted left 5 (at most 0x33A0); registered on `clk_sys`, they change at
+  most every 24 clocks ([EXPANSION.md](EXPANSION.md)).
 - **Video.** `video_mixer` with `LINE_LENGTH = 660`, no HQ2x, no gamma;
   the scandoubler follows `forced_scandoubler` (the 18.75 kHz lines need
   it on VGA). Aspect: 4:3 or the framework's `[ARC1]`/`[ARC2]`.

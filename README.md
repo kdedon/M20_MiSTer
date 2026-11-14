@@ -10,6 +10,7 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 - Two floppy drives (FD1797), streamed from SD.
 - Optional hard disk card (WD1000-compatible) with two drives, present while an image is mounted.
 - M20 keyboard from PS/2, with buzzer.
+- Optional AY-3-8910 sound card (Scott Baker's design), in stereo.
 - RS-232 port on the MiSTer UART.
 - 8259 PIC, 8253 PIT, 8255 PPI.
 - Optional expansion cards: twin RS-232 (two 8251, 8253, slave 8259) and IEEE-488 (8291A/8292 registers only, nothing on the bus).
@@ -94,6 +95,7 @@ A blank disk reads as formatted and empty: ROM 2.x reports `Invalid File Error 0
 | IEEE-488 card, Twin RS-232 card | Fit the card |
 | Serial port | RS-232 port on the MiSTer UART: mainboard, twin card A or B. The others see an idle line. |
 | APB 8086 card | Fit the card. ROM 2.x then asks "Select Alternate CPU (y/n)?" |
+| Sound card | Fit the AY-3-8910 card |
 | Load Firmware | Load a boot ROM into the picked slot |
 | Load extension ROM | Load the extension sockets |
 | Load APB ROM | Load the APB image |
@@ -130,6 +132,18 @@ PCOS 1.x selects its table from the reported code. PCOS 2.x and later use the ta
 | Keypad | Keypad |
 
 Under MS-DOS, Tab+Esc (COMMAND+RESET) returns to the Z8001 and restarts it.
+
+## Sound card
+
+Scott Baker's AY-3-8910 board ([sbelectronics/olivetti](https://github.com/sbelectronics/olivetti), `sound/`): register address at port 0x43, data at 0x45, 2 MHz PSG clock. Channel A plays on both sides, B on the left, C on the right.
+
+To test it, put `lbforth.cmd` from that repository's `images/release/m20forth-padded.img` on a PCOS disk, run `lbforth` and type (`value port OUT`) the repository's `forth/tone.f`, a 625 Hz tone on channel A:
+
+```
+HEX 0 43 OUT C8 45 OUT 7 43 OUT FE 45 OUT 8 43 OUT 8 45 OUT
+```
+
+`8 43 OUT 0 45 OUT` silences it. `poutb.cmd` on `m20tools-padded.img` writes single ports from the PCOS prompt (`poutb 0x43 0`).
 
 ## Status
 
@@ -177,4 +191,5 @@ This core was developed with AI assistance (Claude, by Anthropic): writing and r
 - 8259, 8253, 8255: KF8259/KF8253/KF8255 by Kitune-san (MIT).
 - FD1797: derived from sorgelig's wd1793 (GPL).
 - MC6845 and SDRAM controller: from C900_MiSTer and NeoGeo_MiSTer.
+- AY-3-8910: JT49 by Jose Tejada (GPL-3.0). Sound card design, port map and test software: Scott Baker, github.com/sbelectronics/olivetti.
 - Hardware documentation, ROMs and disk archive: z80ne.com/m20.
