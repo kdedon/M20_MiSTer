@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# Build boot.rom (hps_io ioctl index 0) from the two 2732 EPROM dumps.
+# Build a boot ROM file from the two 2732 EPROM dumps.
 #
 #   scripts/make_boot_rom.sh [version] [out]
 #     version  1.0 (default), 1.0bc, 2.0d, 2.0f
-#     out      default: boot.rom
+#     out      default: boot1.rom for 1.x (ROM 1.x slot), boot0.rom for 2.x
 #   ROMS=<dir> overrides the dump directory
 #
-# boot.rom format: 8192 bytes, the ROM as the Z8001 sees it at <4>0000.
+# Format: 8192 bytes, the ROM as the Z8001 sees it at <4>0000.
 #   byte 2k   = word k bits 15:8 = "H" EPROM (U54) byte k
 #   byte 2k+1 = word k bits 7:0  = "L" EPROM (U65) byte k
 # Big-endian Z8001 word order.
 set -euo pipefail
 
 ver="${1:-1.0}"
-out="${2:-boot.rom}"
+case "${ver}" in 1.*) def=boot1.rom ;; *) def=boot0.rom ;; esac
+out="${2:-${def}}"
 roms="${ROMS:-${HOME}/git/olivetti_m20/reference/software/roms}"
 
 case "${ver}" in

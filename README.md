@@ -13,22 +13,25 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 - RS-232 port on the MiSTer UART.
 - 8259 PIC, 8253 PIT, 8255 PPI.
 - Optional expansion cards: twin RS-232 (two 8251, 8253, slave 8259) and IEEE-488 (8291A/8292 registers only, nothing on the bus).
-- Boot ROM of 8 KB (2732) or 16 KB (2764), and the three extension ROM sockets.
+- Boot ROM of 8 KB (2732) or 16 KB (2764), 1.x and 2.x held at once, and the three extension ROM sockets.
 - Optional APB 1086 8086 card (MS-DOS 2.0, needs boot ROM 2.0d or 2.0f).
 
 ## Installation
 
 - Copy `releases/M20_*.rbf` to `_Computer/`.
-- Put the boot ROM in `games/M20/boot.rom` (loaded at start), or load one with **Load Firmware**.
+- Put ROM 2.x in `games/M20/boot0.rom` (or `boot.rom`) and ROM 1.x in `games/M20/boot1.rom`; both are loaded at start.
 - Put disk images in `games/M20/`.
 
 ### Boot ROM
 
-`boot.rom` is 8192 bytes (two 2732) or 16384 bytes (two 2764, e.g. BIOS 2.0x): the two EPROMs interleaved, high byte first (H = U54, L = U65).
+A boot ROM file is 8192 bytes (two 2732) or 16384 bytes (two 2764, e.g. BIOS 2.0x): the two EPROMs interleaved, high byte first (H = U54, L = U65).
 
 ```
-scripts/make_boot_rom.sh 2.0f games/M20/boot.rom   # versions 1.0, 1.0bc, 2.0d, 2.0f
+scripts/make_boot_rom.sh 2.0f games/M20/boot0.rom   # versions 1.0, 1.0bc, 2.0d, 2.0f
+scripts/make_boot_rom.sh 1.0 games/M20/boot1.rom
 ```
+
+PCOS 1.x needs ROM 1.x, PCOS 2.x and later ROM 2.x. OSD **Boot ROM** picks one when both are loaded; with one, that one boots. **Load Firmware** replaces the picked ROM until the core is reloaded.
 
 ROMs are not included.
 
@@ -38,10 +41,10 @@ ROMs are not included.
 
 ### APB 8086 ROM
 
-`boot1.rom` (loaded at start, or with **Load APB ROM**) is 18432 bytes: the 16 KB APB ROM as the 8086 sees it at FC000 (U11 even bytes, U12 odd), then the 8086 microcode. The script fetches the microcode from the z8086 repository:
+`boot2.rom` (loaded at start, or with **Load APB ROM**) is 18432 bytes: the 16 KB APB ROM as the 8086 sees it at FC000 (U11 even bytes, U12 odd), then the 8086 microcode. The script fetches the microcode from the z8086 repository:
 
 ```
-scripts/make_apb_rom.sh games/M20/boot1.rom
+scripts/make_apb_rom.sh games/M20/boot2.rom
 ```
 
 ### Disk images
@@ -64,7 +67,7 @@ truncate -s 9123840 games/M20/hd0.img
 
 A drive is empty until its image is mounted, so the boot ROM asks for a disk if it starts first.
 
-- At core start, `games/M20/boot0.vhd` (any floppy image, renamed) is mounted on Floppy 0 before the machine starts; `boot2.vhd` goes to Hard disk 0.
+- At core start, `games/M20/boot0.vhd` (any floppy image, renamed) is mounted on Floppy 0 before the machine starts; `boot2.vhd` goes to Hard disk 0. These are disks, apart from the `.rom` files.
 - In an MGL, mount the floppy before loading the firmware: the firmware load resets the machine.
 
 ```
@@ -72,7 +75,7 @@ A drive is empty until its image is mounted, so the boot ROM asks for a disk if 
 <file delay="1" type="f" index="1" path="rom20f.rom"/>
 ```
 
-Paths are relative to `games/M20`. With `boot.rom` loaded at start, end the MGL with `<reset delay="1"/>` instead.
+Paths are relative to `games/M20`. The firmware goes to the ROM picked in **Boot ROM**. To boot a ROM loaded at start, end the MGL with `<reset delay="1"/>` instead.
 
 A blank disk reads as formatted and empty: ROM 2.x reports `Invalid File Error 00 on Drive 10` and boots from the floppy. Prepare it under PCOS 2.x with `vformat 10:`. PCOS 1.x calls ROM 1.0 routines and does not run with ROM 2.x.
 
@@ -82,19 +85,21 @@ A blank disk reads as formatted and empty: ROM 2.x reports `Invalid File Error 0
 |---|---|
 | Floppy 0 / 1 | Mount an image |
 | Hard disk 0 / 1 | Mount an image; the card is fitted while one is mounted (ROM 2.x) |
+| Boot ROM | 2.x or 1.x; offered when both are loaded. Default 2.x |
+| Floppy drives | ROM 2.x drive type (jumpers SPARE1/ZA): 320K, 640K, 160K, or ask. Default 320K |
+| Self tests | ROM 1.x (jumper ZA): run or skip. Default run; skipping also skips the keyboard check that tells PCOS 1.x its layout |
 | Configuration | Memory and video cards: B/W, 4 or 8 colours, 32K, 128K or no cards. Default B/W 128K cards (512 KB); PCOS 2.x does not boot with no cards |
-| Jumpers ZA/SPARE1 | ROM 2.x: drive type (320K, 640K, 160K, or ask). ROM 1.x: run or skip self-tests. Default 2.x 320K drives; ROM 1.x needs 1.x full tests, since skipping them also skips the keyboard check that tells PCOS 1.x its layout |
 | Keyboard | Country of the PC keyboard: US, UK, Italian, German, French, Spanish, Portuguese, Swedish/Finnish, Danish, Norwegian, Swiss French or Swiss German |
 | Aspect ratio | Original, full screen, custom |
 | IEEE-488 card, Twin RS-232 card | Fit the card |
 | Serial port | RS-232 port on the MiSTer UART: mainboard, twin card A or B. The others see an idle line. |
 | APB 8086 card | Fit the card. ROM 2.x then asks "Select Alternate CPU (y/n)?" |
-| Load Firmware | Load a boot ROM |
+| Load Firmware | Load a boot ROM into the picked slot |
 | Load extension ROM | Load the extension sockets |
 | Load APB ROM | Load the APB image |
 | Reset | |
 
-Change the configuration, jumpers or cards, then reset. Options are kept in `config/M20_v7.CFG`; delete it to return to the defaults.
+Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v8.CFG`; delete it to return to the defaults.
 
 ## Keyboard
 

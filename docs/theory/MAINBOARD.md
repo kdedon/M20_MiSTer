@@ -26,7 +26,8 @@ names the TTL it stands for.
 | clock, reset | `clk`, `rst_n` | 48 MHz; machine reset |
 | enables out | `ce16`, `ce_pit`, `ce_usart`, `ce_fdc` | from `m20_clkgen`, for the peripherals |
 | jumpers | `cfg_code[2:0]`, `cfg_za`, `cfg_spare1` | `{BW^COL, 32^128, COL4^8}` = port 0x21 D7..D5 = PROM A8, A7, A9; ZA = D3, SPARE1 = D4 |
-| ROM loader | `rom_wr`, `rom_addr[15:0]`, `rom_data[7:0]`, `rom_ext`, `rom_start` | |
+| ROM loader | `rom_wr`, `rom_addr[15:0]`, `rom_data[7:0]`, `rom_ext`, `rom_slot`, `rom_start` | |
+| boot slot | `rom_pick` in, `rom_loaded[1:0]`, `rom_boot` out | slot 0 ROM 2.x, slot 1 ROM 1.x |
 | memory | `mem_addr[23:1]`, `mem_rd`, `mem_wr`, `mem_be`, `mem_wdata`, `mem_rdata`, `mem_rvalid`, `mem_ack`, `mem_ready`, `mem_refresh_ok` | SDRAM client port |
 | video snoop | `vram_we`, `vram_plane`, `vram_addr[13:1]`, `vram_be`, `vram_wdata` | |
 | I/O bus | `io_addr`, `io_wdata`, `io_rd`, `io_wr`, `io_rd_end`, `io_wr_end`, `cs_*`, `*_rdata`, `cs_exp`, `exp_rdata`, `cs_exp16`, `exp_rdata16` | [README](README.md) bus model |
@@ -217,21 +218,27 @@ outright, which keeps the CPU clock stopped until the SDRAM is up.
 
 ## 6. Boot ROM and extension sockets
 
-`m20_boot_rom` holds the four EPROM pairs in two 32 KB byte RAMs (`rom_h`
-= U54/U55/U56/U57, D15-D8; `rom_l` = U65/U66/U67/U68, D7-D0): 16 KB per
-socket, read address `{sock, addr[13] & big_q[sock], addr[12:1]}`.
+`m20_boot_rom` holds two boot images and the three extension pairs in two
+40 KB byte RAMs (`rom_h` = U54/U55/U56/U57, D15-D8; `rom_l` =
+U65/U66/U67/U68, D7-D0): 16 KB per socket, read address `{sock, addr[13] &
+big_q[sock], addr[12:1]}`.
 
 | socket | `blk` (PROM TSN0/TA15/TA14) | board address | loaded by |
 |---|---|---|---|
-| 0 | 0 | ROM0 block 0000 | `boot.rom` / Load Firmware (`ld_ext = 0`) |
-| 1 | 4 | <7>4000 | extension image bytes 0000-3FFF |
-| 2 | 5 | <7>8000 | 4000-7FFF |
-| 3 | 6 | <7>C000 | 8000-BFFF |
+| 0 | 0, `slot_q = 0` | ROM0 block 0000 | ROM 2.x (`ld_ext = 0`, `ld_slot = 0`) |
+| 1 | 0, `slot_q = 1` | ROM0 block 0000 | ROM 1.x (`ld_ext = 0`, `ld_slot = 1`) |
+| 2 | 4 | <7>4000 | extension image bytes 0000-3FFF |
+| 3 | 5 | <7>8000 | 4000-7FFF |
+| 4 | 6 | <7>C000 | 8000-BFFF |
+
+`loaded_q` marks the boot slots that received data. `boot` is `pick`,
+or the other slot when `pick` is empty and the other is loaded; `slot_q`
+takes it while `rst_n` is Low.
 
 Other `blk` values and sockets with no image read 0xFFFF (`empty_q`).
 Per socket, `big_q` records that the image wrote address bit 13: an 8 KB
 image (2732s) ignores A13 and appears twice in its block, as the socket
-wiring makes it. `fitted_q[3:1]` marks extension sockets that received
+wiring makes it. `fitted_q[4:2]` marks extension sockets that received
 data; `ld_start` with `ld_ext` clears them, so a new download forgets the
 old image's size. Both survive machine resets (no `rst_n`); their power-up
 value is "nothing fitted". Loader bytes alternate H, L (`ld_addr[0]`).
@@ -338,6 +345,6 @@ The header of `m20_mainboard.sv` lists the assumptions; in summary:
 | bench | checks |
 |---|---|
 | `tb/bus/tb_prom.sv` | `m20_prom` against the documented mapping table: hand-transcribed rows on the named pins, every entry of `prom_vec.txt`, code 4 = code 5 |
-| `tb/bus/tb_rom.sv` | `m20_boot_rom`: 8 KB (A13 ignored) and 16 KB boot images, extension images filling sockets in order, empty sockets and unused `blk` values read 0xFFFF, a new download forgets the old size |
+| `tb/bus/tb_rom.sv` | `m20_boot_rom`: 8 KB (A13 ignored) and 16 KB boot images, the picked slot read from the next reset and the other when it is empty, extension images filling sockets in order, empty sockets and unused `blk` values read 0xFFFF, a new download forgets the old size |
 | `tb/bus/tb_bus.sv` (`make tb-bus`) | `m20_mainboard` with the real CPU running boot ROM 1.0 against `sdram_lat` (behavioural SDRAM latency, `+lat`) and `m20_stubs`: a reference model built from the CPU pins alone checks the boot overlay, every memory cycle's target from the PROM tables (DRAM cycles issue exactly one request with the right physical address), read data (shadow DRAM, ROM word or 0xFFFF), SEGT after each /AS, port 0x21; ordered milestones reset vector, overlay clear, memory size, SEGT trap, `check_devices`, device probes to the VI test |
 | `tb/core/tb_core.sv` | the whole machine to the PCOS prompt ([SYSTEM.md](SYSTEM.md)) |

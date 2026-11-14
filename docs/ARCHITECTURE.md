@@ -22,7 +22,7 @@ All other timing is clock enables from `clk`:
 | `ce_crtc` | 750 kHz | `ce_pix` ÷16 | MC6845 CLK |
 
 Resets are active-low `rst_n` with synchronous release.
-- **Machine:** `RESET | status[0] | buttons[1] | ioctl_download | ~sdram_ready`, plus power-on until Main has sent the options, `boot.rom` and the mounts.
+- **Machine:** `RESET | status[0] | buttons[1] | ioctl_download | ~sdram_ready`, plus power-on until Main has sent the options, boot ROMs and the mounts.
 - **SDRAM:** PLL lock only, so memory survives a machine reset as DRAM does.
 
 ## 2. Blocks
@@ -95,7 +95,7 @@ The mainboard translates through the PROM and reads 0xFFFF where nothing is mapp
 
 The CPU waits at T3 until read data arrives. An SDRAM round trip (100–200 ns) is shorter than a T-state (250 ns), so this rarely stretches.
 
-Boot ROM: up to 16 KB BRAM loaded as `boot.rom` (ioctl index 0) or with Load Firmware (index 1); `scripts/make_boot_rom.sh` builds it from ROM dumps. Extension sockets: up to 48 KB (ioctl index 2), 0xFFFF where empty.
+Boot ROM: two 16 KB BRAM slots, ROM 2.x as `boot0.rom` (ioctl index 0) and ROM 1.x as `boot1.rom` (index 0x40), or the OSD-picked slot with Load Firmware (index 1); the picked slot boots, the other when it is empty. `scripts/make_boot_rom.sh` builds them from ROM dumps. Extension sockets: up to 48 KB (ioctl index 2), 0xFFFF where empty.
 
 ### 3.3 Video plane snoop
 
