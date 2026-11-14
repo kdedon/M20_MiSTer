@@ -2,8 +2,8 @@
 
 ## Works (simulation)
 
-- 8086 core: z8086 (nand2mario, Apache-2.0 per its README, ~1.2k ALMs, original Intel microcode). Vendored pristine in `rtl/vendor/z8086/`; patched copy `rtl/apb/z8086.sv` (clock enable, loadable microcode, 3 bug fixes below). Microcode is not committed: `scripts/make_apb_rom.sh` fetches it (SHA1 checked) into boot1.rom.
-- Card `rtl/apb/m20_apb.sv` + translator `m20_apb_xlat.sv`; mainboard `ext_*` master port (mux while /BUSACK Low), next to main's `cs_exp`/`cs_exp16`; OSD `O[11]`, `v,6`; boot1.rom (index 0x40) / F3 load (F2 is main's extension ROM; index 0x40 is excluded from the boot ROM load).
+- 8086 core: z8086 (nand2mario, Apache-2.0 per its README, ~1.2k ALMs, original Intel microcode). Vendored pristine in `rtl/vendor/z8086/`; patched copy `rtl/apb/z8086.sv` (clock enable, loadable microcode, 3 bug fixes below). Microcode is not committed: `scripts/make_apb_rom.sh` fetches it (SHA1 checked) into boot2.rom.
+- Card `rtl/apb/m20_apb.sv` + translator `m20_apb_xlat.sv`; mainboard `ext_*` master port (mux while /BUSACK Low), next to main's `cs_exp`/`cs_exp16`; OSD `O[11]`, `v,6`; boot2.rom (index 0x80) / F3 load (F2 is main's extension ROM; index 0x80 is excluded from the boot ROM load).
 - Merged with main 0c8cbea (hard disk, k8000 39738d4, keyboard layouts, expansion cards, hdboot, OSD defaults). Card decode checked: memory goes to SN 0/2/3/8-F only, never SN 7 (extension ROM) and never a PROM ROM entry in any config; its only I/O decode is A13-A3 all ones (7FF8-7FFF), clear of the hard disk and card ports.
 - `make lint` clean; `tb/bus`, `tb/fdc`, `tb/periph`, `tb/hdc`, `tb/exp`, `tb/apb` PASS after the last merge.
 - No-card boot: `make ROM=2.0f ZA=0 CFG=6 KEYS= IMG_SRC=~/m20_mame_tmp/p20f.img RUNARGS="+keysfile=<main's layout keys> +layout=4"` PASS; last and before-keys frames byte-identical to main's `out_m_20f`, same 201 disk reads. (pcos102 is PCOS 1.x; reference pcos20f.img has a zeroed descriptor sector.)

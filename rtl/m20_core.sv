@@ -34,12 +34,17 @@ module m20_core (
   input  logic             cfg_twin,      // twin RS-232 card fitted
   input  logic [1:0]       ser_sel,       // UART on: 0 mainboard J7, 1 twin A, 2 twin B
 
-  // ROM download: boot.rom (rom_ext = 0) or extension ROM (rom_ext = 1)
+  // ROM download: boot image into slot rom_slot (rom_ext = 0) or extension
+  // ROM (rom_ext = 1).  Boot slots: 0 ROM 2.x, 1 ROM 1.x.
   input  logic             rom_wr,
   input  logic [15:0]      rom_addr,
   input  logic [7:0]       rom_data,
   input  logic             rom_ext,
+  input  logic             rom_slot,
   input  logic             rom_start,
+  input  logic             rom_pick,      // preferred boot slot
+  output logic [1:0]       rom_loaded,    // boot slots holding an image
+  output logic             rom_boot,      // slot the next reset boots
 
   // APB 1086 card: fitted (sampled at reset), apb.rom download
   input  logic             apb_fitted,
@@ -147,7 +152,7 @@ module m20_core (
     .clk, .rst_n,
     .ce16, .ce_pit, .ce_usart, .ce_fdc,
     .cfg_code, .cfg_za, .cfg_spare1,
-    .rom_wr, .rom_addr, .rom_data, .rom_ext, .rom_start,
+    .rom_wr, .rom_addr, .rom_data, .rom_ext, .rom_slot, .rom_start, .rom_pick, .rom_loaded, .rom_boot,
     .mem_addr, .mem_rd, .mem_wr, .mem_be, .mem_wdata, .mem_rdata, .mem_rvalid, .mem_ack,
     .mem_ready, .mem_refresh_ok,
     .vram_we, .vram_plane, .vram_addr, .vram_be, .vram_wdata,

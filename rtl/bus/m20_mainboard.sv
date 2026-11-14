@@ -15,9 +15,11 @@
 //   cfg_spare1           in   SPARE1 jumper JP3, port 0x21 D4.  ROM 2.x reads
 //                             D4:D3 as the floppy type: 0 = ask, 1 = 160K,
 //                             2 = 320K, 3 = 640K (types 1-3 run the self-tests)
-//   rom_wr rom_addr[15:0] rom_data[7:0]  in  ROM loader: boot.rom (rom_ext = 0) or
-//   rom_ext rom_start                         extension ROM (rom_ext = 1); rom_start
-//                                             marks a new download
+//   rom_wr rom_addr[15:0] rom_data[7:0]  in  ROM loader: boot image into slot rom_slot
+//   rom_ext rom_slot rom_start                (rom_ext = 0) or extension ROM (rom_ext = 1);
+//                                             rom_start marks a new download
+//   rom_pick             in   preferred boot slot (0 ROM 2.x, 1 ROM 1.x)
+//   rom_loaded[1:0] rom_boot  out  boot slots loaded; slot the next reset boots
 //   mem_addr[23:1] mem_rd mem_wr mem_be[1:0] mem_wdata[15:0]   out
 //   mem_rdata[15:0] mem_rvalid mem_ack mem_ready               in
 //   mem_refresh_ok       out  no request outstanding
@@ -79,7 +81,11 @@ module m20_mainboard
   input  logic [15:0] rom_addr,
   input  logic [7:0]  rom_data,
   input  logic        rom_ext,
+  input  logic        rom_slot,
   input  logic        rom_start,
+  input  logic        rom_pick,
+  output logic [1:0]  rom_loaded,
+  output logic        rom_boot,
 
   output logic [23:1] mem_addr,
   output logic        mem_rd,
@@ -310,8 +316,10 @@ module m20_mainboard
   // ---- boot EPROMs --------------------------------------------------------
   logic [15:0] rom_q;
   m20_boot_rom u54_u65 (
-    .clk(clk), .blk(boot_q ? 3'd0 : prom_q[2:0]), .addr(a_q[13:1]), .q(rom_q),
-    .ld_start(rom_start), .ld_ext(rom_ext), .ld_we(rom_wr), .ld_addr(rom_addr), .ld_data(rom_data)
+    .clk(clk), .rst_n(rst_n), .pick(rom_pick), .loaded(rom_loaded), .boot(rom_boot),
+    .blk(boot_q ? 3'd0 : prom_q[2:0]), .addr(a_q[13:1]), .q(rom_q),
+    .ld_start(rom_start), .ld_ext(rom_ext), .ld_slot(rom_slot), .ld_we(rom_wr), .ld_addr(rom_addr),
+    .ld_data(rom_data)
   );
 
   // ---- DRAM ---------------------------------------------------------------

@@ -52,7 +52,7 @@ module tb_bus;
   m20_mainboard #(.PROM_FILE("../../rtl/bus/m20_prom.hex")) dut (
     .clk(clk), .rst_n(rst_n), .ce16(ce16), .ce_pit(ce_pit), .ce_usart(ce_usart), .ce_fdc(ce_fdc),
     .cfg_code(cfg), .cfg_za(za), .cfg_spare1(1'b1), .rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data),
-    .rom_ext(1'b0), .rom_start(rom_start),
+    .rom_ext(1'b0), .rom_slot(1'b0), .rom_start(rom_start), .rom_pick(1'b0), .rom_loaded(), .rom_boot(),
     .mem_addr(mem_addr), .mem_rd(mem_rd), .mem_wr(mem_wr), .mem_be(mem_be), .mem_wdata(mem_wdata),
     .mem_rdata(mem_rdata), .mem_rvalid(mem_rvalid), .mem_ack(mem_ack), .mem_ready(mem_ready),
     .mem_refresh_ok(mem_refresh_ok),

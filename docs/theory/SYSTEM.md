@@ -29,25 +29,32 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | bits | option | use |
 |---|---|---|
 | 0 | Reset | `reset_req` |
-| 3:1 | Configuration | memory and video cards, latched into `cfg_code` |
-| 6:4 | Jumpers ZA/SPARE1 | `cfg_spare1`, `cfg_za` (port 0x21 D4:D3) |
-| 7 | IEEE-488 card | `cfg_ieee` |
-| 8 | Twin RS-232 card | `cfg_twin` |
-| 10:9 | Serial port | `ser_sel`: UART on the mainboard, twin A or twin B |
-| 11 | APB 8086 card | `cfg_apb` |
-| 15:12 | Keyboard | `kbd_layout` national code: US 4, UK 3, Italian 0, German 1, French 2, Spanish 5, Portuguese 6, Swedish/Finnish 7, Danish 8, Norwegian 11, Swiss French 13, Swiss German 14 |
+| 1 | Boot ROM | `rom_pick`: 2.x (slot 0) or 1.x (slot 1) |
+| 3:2 | Floppy drives | ROM 2.x: `{cfg_spare1, cfg_za}` (port 0x21 D4:D3) = 2, 3, 1, 0 |
+| 4 | Self tests | ROM 1.x: `cfg_za` = 1 run, 0 skip; `cfg_spare1` = 1 |
+| 7:5 | Configuration | memory and video cards, latched into `cfg_code` |
+| 11:8 | Keyboard | `kbd_layout` national code: US 4, UK 3, Italian 0, German 1, French 2, Spanish 5, Portuguese 6, Swedish/Finnish 7, Danish 8, Norwegian 11, Swiss French 13, Swiss German 14 |
+| 12 | IEEE-488 card | `cfg_ieee` |
+| 13 | Twin RS-232 card | `cfg_twin` |
+| 15:14 | Serial port | `ser_sel`: UART on the mainboard, twin A or twin B |
+| 16 | APB 8086 card | `cfg_apb` |
 | 122:121 | Aspect ratio | `VIDEO_ARX/ARY` |
 
 `S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); `F1`
 (index 1) loads a boot ROM, `F2` (index 2) the extension sockets, `F3`
-(index 3) the APB image. `v,7` names the settings file `M20_v7.CFG`.
+(index 3) the APB image. `v,8` names the settings file `M20_v8.CFG`.
+
+`status_menumask` bit 0 (`~&rom_loaded`) disables Boot ROM unless both
+slots hold an image; bit 1 (`rom_boot`, the slot the next reset boots)
+shows Self tests for ROM 1.x and Floppy drives for ROM 2.x.
 
 The card and jumper options are read at reset, as the board reads its
 jumpers: `cfg_code`, `cfg_za`, `cfg_spare1`, `cfg_ieee`, `cfg_twin` and
 `cfg_apb` are loaded from `status` only while `rst_n` is Low. The OSD
 order is mapped to the hardware configuration code `{BW^COL, 32^128,
 COL4^8}` by a `case`; the default (and undefined codes) is 6, B/W with
-128K cards. `ser_sel` and `kbd_layout` follow `status` live.
+128K cards. `cfg_za` and `cfg_spare1` come from Self tests when `rom_boot`
+is 1, else from Floppy drives. `ser_sel` and `kbd_layout` follow `status` live.
 
 ## 2. Clocks
 
@@ -72,7 +79,7 @@ Everything in the core is a clock enable from `clk_sys` (table in
 
 - `hps_rst` starts High and drops once `status[0]` has been seen High and
   then Low: Main holds the reset bit from the core load until the options,
-  `boot.rom` and the start-up mounts are in, so the machine never runs
+  boot ROMs and the start-up mounts are in, so the machine never runs
   before them. That is power-on, not a reset press.
 - `ioctl_download` of any index resets the machine, so a ROM load restarts
   it with the new image. `~sdram_ready` keeps it in reset until the SDRAM
@@ -93,18 +100,19 @@ Everything in the core is a clock enable from `clk_sys` (table in
 
 | file | index | enable | target |
 |---|---|---|---|
-| `boot.rom` at core start | `[7:0] == 0` | `rom_wr`, `rom_ext = 0` | boot EPROMs U54/U65, 16 KB max (`ioctl_addr[15:14] == 0`) |
-| Load Firmware | `[5:0] == 1` | same | same |
+| `boot0.rom` (or `boot.rom`) at core start | `[7:0] == 0` | `rom_wr`, `rom_ext = 0`, `rom_slot = 0` | boot slot 0 (ROM 2.x), 16 KB max (`ioctl_addr[15:14] == 0`) |
+| `boot1.rom` at core start | `[7:0] == 0x40` | `rom_wr`, `rom_ext = 0`, `rom_slot = 1` | boot slot 1 (ROM 1.x) |
+| Load Firmware | `[5:0] == 1` | `rom_wr`, `rom_ext = 0`, `rom_slot = status[1]` | the picked slot |
 | Load extension ROM | `[5:0] == 2` | `rom_wr`, `rom_ext = 1` | sockets U55-U57/U66-U68, 48 KB (`ioctl_addr[26:16] == 0`) |
-| `boot1.rom` at start | `[7:0] == 0x40` | `apb_ld_we` | APB ROM and microcode, 32 KB window (`ioctl_addr[26:15] == 0`) |
+| `boot2.rom` at start | `[7:0] == 0x80` | `apb_ld_we` | APB ROM and microcode, 32 KB window (`ioctl_addr[26:15] == 0`) |
 | Load APB ROM | `[5:0] == 3` | same | same |
 
 `rom_start` is a one-clock pulse at the rise of `ioctl_download` for a
 ROM index: the boot ROM forgets the previous image's size so that an 8 KB
 image loaded after a 16 KB one appears twice in its socket
-([MAINBOARD.md](MAINBOARD.md) section 6). Index 0x40 is excluded from
-`rom_index` by the `[7:0]` compare, so `boot1.rom` never lands in the
-boot socket.
+([MAINBOARD.md](MAINBOARD.md) section 6). Index 0x80 is excluded from
+`rom_index` by the `[7:0]` compare, so `boot2.rom` never lands in a
+boot slot.
 
 ## 5. Memory
 
@@ -282,7 +290,7 @@ reads throughout. No fit or Fmax numbers are recorded in the repository.
 
 | bench | checks |
 |---|---|
-| `tb/core/tb_core.sv` (`make tb-core`) | the whole `m20_core` with `sdram_lat`, `disk_stream` fed by an image-backed block server (`fb_io.cpp`), `boot.rom` through the ioctl path, a scripted PS/2 injector; ordered boot ROM milestones to the PCOS prompt, frames to PPM, optional hard disk, extension ROM, cards and APB (`+apb`) |
+| `tb/core/tb_core.sv` (`make tb-core`) | the whole `m20_core` with `sdram_lat`, `disk_stream` fed by an image-backed block server (`fb_io.cpp`), boot ROMs through the ioctl path (`+rom1`, `+pick`, `+romcheck` check the slot fetched at reset), a scripted PS/2 injector; ordered boot ROM milestones to the PCOS prompt, frames to PPM, optional hard disk, extension ROM, cards and APB (`+apb`) |
 | `tb/sdram/tb_sdram.sv` | `c900_sdram` with the vendored controller against timing-checking SDRAM models: every read acked exactly `READ_LAT` clocks after it is first seen, refresh placement |
 | `tb/fdc`, `tb/hdc` | `disk_stream` under the controllers against a behavioural hps_io server, file contents compared after write-back ([FLOPPY.md](FLOPPY.md), [HARDDISK.md](HARDDISK.md)) |
 
