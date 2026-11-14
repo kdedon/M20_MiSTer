@@ -33,13 +33,15 @@ assign USER_OUT  = 7'h7F;
 //////////////////////////////////////////////////////////////////
 // Status bit map
 //   0       reset
-//   3:1     configuration (jumpers BW^COL, 32^128, COL4^8)
-//   6:4     jumpers ZA/SPARE1 (port 0x21 D3/D4): self-test switch, ROM 2.x floppy type
-//   7       IEEE-488 card
-//   8       twin RS-232 card
-//   10:9    serial port on the UART: mainboard, twin A, twin B
-//   11      APB 1086 8086 card
-//   15:12   keyboard layout
+//   1       boot ROM: 2.x, 1.x
+//   3:2     ROM 2.x floppy type (jumpers SPARE1/ZA)
+//   4       ROM 1.x self tests (jumper ZA)
+//   7:5     configuration (jumpers BW^COL, 32^128, COL4^8)
+//   11:8    keyboard layout
+//   12      IEEE-488 card
+//   13      twin RS-232 card
+//   15:14   serial port on the UART: mainboard, twin A, twin B
+//   16      APB 1086 8086 card
 //   122:121 aspect ratio
 //////////////////////////////////////////////////////////////////
 
@@ -57,14 +59,16 @@ localparam CONF_STR = {
 	"S2,IMG,Hard disk 0;",
 	"S3,IMG,Hard disk 1;",
 	"-;",
-	"O[3:1],Configuration,B/W 128K cards,B/W 32K cards,B/W no cards,4 colours 32K,4 colours 128K,8 colours 32K,8 colours 128K;",
-	"O[6:4],Jumpers ZA/SPARE1,2.x 320K drives,2.x 640K drives,2.x 160K drives,2.x ask drive type,1.x full tests,1.x skip tests;",
-	"O[15:12],Keyboard,US,UK,Italian,German,French,Spanish,Portuguese,Swedish/Finnish,Danish,Norwegian,Swiss French,Swiss German;",
+	"D0O[1],Boot ROM,2.x,1.x;",
+	"H1O[3:2],Floppy drives,320K,640K,160K,Ask;",
+	"h1O[4],Self tests,Run,Skip;",
+	"O[7:5],Configuration,B/W 128K cards,B/W 32K cards,B/W no cards,4 colours 32K,4 colours 128K,8 colours 32K,8 colours 128K;",
+	"O[11:8],Keyboard,US,UK,Italian,German,French,Spanish,Portuguese,Swedish/Finnish,Danish,Norwegian,Swiss French,Swiss German;",
 	"-;",
-	"O[7],IEEE-488 card,Off,On;",
-	"O[8],Twin RS-232 card,Off,On;",
-	"O[10:9],Serial port,Mainboard,Twin card A,Twin card B;",
-	"O[11],APB 8086 card,Off,On;",
+	"O[12],IEEE-488 card,Off,On;",
+	"O[13],Twin RS-232 card,Off,On;",
+	"O[15:14],Serial port,Mainboard,Twin card A,Twin card B;",
+	"O[16],APB 8086 card,Off,On;",
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"-;",
@@ -72,11 +76,13 @@ localparam CONF_STR = {
 	"F2,ROMBIN,Load extension ROM;",
 	"F3,ROM,Load APB ROM;",
 	"R[0],Reset;",
-	"v,7;",
+	"v,8;",
 	"V,v",`BUILD_DATE
 };
 
 wire        forced_scandoubler;
+wire  [1:0] rom_loaded;
+wire        rom_boot;
 wire  [1:0] buttons;
 wire [127:0] status;
 wire [10:0] ps2_key;
@@ -113,7 +119,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(4)) hps_io
 	.status(status),
 	.status_in(128'd0),
 	.status_set(1'b0),
-	.status_menumask(16'd0),
+	.status_menumask({14'd0, rom_boot, ~&rom_loaded}),
 
 	.ps2_key(ps2_key),
 
@@ -159,7 +165,7 @@ pll pll
 wire reset_in;
 c900_sync2 #(.INIT(1'b1)) u_reset_sync (.clk(clk_sys), .d(RESET), .q(reset_in));
 
-// Main holds status[0] from the core load until the options, boot.rom and
+// Main holds status[0] from the core load until the options, boot ROMs and
 // the mounts are in: that is power-on, not a reset press.
 reg hps_rst = 1'b1, hps_seen = 1'b0;
 always @(posedge clk_sys) begin
@@ -183,10 +189,10 @@ reg       cfg_spare1 = 1'b1;
 reg       cfg_ieee, cfg_twin, cfg_apb;
 always @(posedge clk_sys) begin
 	if (!rst_n) begin
-		cfg_ieee <= status[7];
-		cfg_twin <= status[8];
-		cfg_apb  <= status[11];
-		case (status[3:1])
+		cfg_ieee <= status[12];
+		cfg_twin <= status[13];
+		cfg_apb  <= status[16];
+		case (status[7:5])
 			3'd0: cfg_code <= 3'd6;   // 128K cards, B/W
 			3'd1: cfg_code <= 3'd7;   // 32K cards, B/W
 			3'd2: cfg_code <= 3'd5;   // no cards, B/W
@@ -198,24 +204,27 @@ always @(posedge clk_sys) begin
 		endcase
 		// {SPARE1, ZA} = port 0x21 D4:D3.  ROM 1.x reads ZA as the self-test
 		// switch; ROM 2.x reads D4:D3 as the floppy type (0 = ask).
-		case (status[6:4])
-			3'd0: {cfg_spare1, cfg_za} <= 2'b10;   // 2.x type 2, 320K
-			3'd1: {cfg_spare1, cfg_za} <= 2'b11;   // 2.x type 3, 640K
-			3'd2: {cfg_spare1, cfg_za} <= 2'b01;   // 2.x type 1, 160K
-			3'd3: {cfg_spare1, cfg_za} <= 2'b00;   // 2.x ask at boot
-			3'd4: {cfg_spare1, cfg_za} <= 2'b11;   // 1.x full tests
-			3'd5: {cfg_spare1, cfg_za} <= 2'b10;   // 1.x skip tests
-			default: {cfg_spare1, cfg_za} <= 2'b10;
+		if (rom_boot)
+			{cfg_spare1, cfg_za} <= {1'b1, ~status[4]};
+		else case (status[3:2])
+			2'd0: {cfg_spare1, cfg_za} <= 2'b10;   // type 2, 320K
+			2'd1: {cfg_spare1, cfg_za} <= 2'b11;   // type 3, 640K
+			2'd2: {cfg_spare1, cfg_za} <= 2'b01;   // type 1, 160K
+			default: {cfg_spare1, cfg_za} <= 2'b00;   // ask at boot
 		endcase
 	end
 end
 
 ///////////////////////   FIRMWARE   /////////////////////////////
 
-// boot.rom (index 0) or Load Firmware (index 1): up to 16 KB.  Extension
-// ROM (index 2): up to 48 KB.
+// Boot images, up to 16 KB: boot0.rom or boot.rom (index 0) into the ROM
+// 2.x slot, boot1.rom (index 0x40) into the ROM 1.x slot, Load Firmware
+// (index 1) into the slot picked in the OSD.  Extension ROM (index 2): up
+// to 48 KB.
 wire rom_ext   = ioctl_index[5:0] == 6'd2;
-wire rom_index = ioctl_index[7:0] == 8'd0 || ioctl_index[5:0] == 6'd1 || rom_ext;
+wire rom_fw    = ioctl_index[5:0] == 6'd1;
+wire rom_slot  = rom_fw ? status[1] : ioctl_index[6];
+wire rom_index = ioctl_index[7:0] == 8'h00 || ioctl_index[7:0] == 8'h40 || rom_fw || rom_ext;
 wire rom_wr    = ioctl_download && ioctl_wr && rom_index &&
                  (ioctl_addr[26:16] == 11'd0) && (rom_ext || ioctl_addr[15:14] == 2'd0);
 
@@ -223,8 +232,8 @@ reg  dl_q = 1'b0;
 always @(posedge clk_sys) dl_q <= ioctl_download;
 wire rom_start = ioctl_download && !dl_q && rom_index;
 
-// boot1.rom (index 0x40) or Load APB ROM (index 3): 18 KB APB image.
-wire apb_ld_we = ioctl_download && ioctl_wr && (ioctl_index[7:0] == 8'h40 || ioctl_index[5:0] == 6'd3) &&
+// boot2.rom (index 0x80) or Load APB ROM (index 3): 18 KB APB image.
+wire apb_ld_we = ioctl_download && ioctl_wr && (ioctl_index[7:0] == 8'h80 || ioctl_index[5:0] == 6'd3) &&
                  (ioctl_addr[26:15] == 12'd0);
 
 ///////////////////////   MEMORY   ///////////////////////////////
@@ -257,7 +266,7 @@ wire uart_rxd_s;
 c900_sync2 #(.INIT(1'b1)) u_rxd_sync (.clk(clk_sys), .d(UART_RXD), .q(uart_rxd_s));
 
 reg  [1:0] ser_sel = 2'd0;
-always @(posedge clk_sys) ser_sel <= status[10:9];
+always @(posedge clk_sys) ser_sel <= status[15:14];
 
 wire ser_txd, ser_rts_n, ser_dtr_n;
 assign UART_TXD = ser_txd;
@@ -319,7 +328,7 @@ disk_stream #(.UMAX(99)) u_disk_stream (
 // Keyboard national code (P14-P17 jumpers, the SL number).
 reg [3:0] kbd_layout;
 always @(*) begin
-	case (status[15:12])
+	case (status[11:8])
 		4'd1:    kbd_layout = 4'd3;    // UK
 		4'd2:    kbd_layout = 4'd0;    // Italian
 		4'd3:    kbd_layout = 4'd1;    // German
@@ -344,7 +353,8 @@ m20_core u_core (
 	.cfg_code(cfg_code), .cfg_za(cfg_za), .cfg_spare1(cfg_spare1),
 	.cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .ser_sel(ser_sel),
 	.rom_wr(rom_wr), .rom_addr(ioctl_addr[15:0]), .rom_data(ioctl_dout),
-	.rom_ext(rom_ext), .rom_start(rom_start),
+	.rom_ext(rom_ext), .rom_slot(rom_slot), .rom_start(rom_start),
+	.rom_pick(status[1]), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
 	.apb_fitted(cfg_apb), .apb_ld_we(apb_ld_we), .apb_ld_addr(ioctl_addr[14:0]), .apb_ld_data(ioctl_dout),
 	.apb_run(apb_run),
 	.mem_addr(mem_addr), .mem_rd(mem_rd), .mem_wr(mem_wr), .mem_be(mem_be),

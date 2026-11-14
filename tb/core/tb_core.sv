@@ -18,7 +18,10 @@
 // the text from a file.  +layout=<n> sets the keyboard national code.  The run then continues for
 // +kpost clocks after the last key, or until the disk is quiet again.
 //
-// Plusargs: +rom=<file> (8 or 16 KB) +img=<file> +out=<dir> +maxclk=<n> +cfg=<n> +za=<n> +spare1=<n>
+// Plusargs: +rom=<file> (8 or 16 KB, ROM 2.x slot) +rom1=<file> (ROM 1.x slot)
+//   +pick=<n> (boot slot picked; the other when it is empty)
+//   +romcheck (check the reset vector and the first 8 IF1 opcodes against
+//   the slot expected, then end)  +img=<file> +out=<dir> +maxclk=<n> +cfg=<n> +za=<n> +spare1=<n>
 //   +hd=<file> (hard disk 0 image)
 //   +ext=<file> (extension ROM, up to 48 KB)  +ieee +twin (cards fitted)
 //   +bootkey=<c> (key pressed when the ROM first reads the keyboard data port)
@@ -54,7 +57,9 @@ module tb_core;
   logic        rom_wr = 1'b0;
   logic [15:0] rom_addr = 16'd0;
   logic [7:0]  rom_data = 8'd0;
-  logic        rom_ext = 1'b0, rom_start = 1'b0;
+  logic        rom_ext = 1'b0, rom_start = 1'b0, rom_slot = 1'b0, rom_pick = 1'b0;
+  logic [1:0]  rom_loaded;
+  logic        rom_boot;
   logic        cfg_ieee = 1'b0, cfg_twin = 1'b0;
   logic [10:0] ps2_key = 11'd0;
   logic        apb_fitted = 1'b0, apb_ld_we = 1'b0, apb_run;
@@ -123,7 +128,8 @@ module tb_core;
   m20_core dut (
     .clk(clk), .rst_n(rst_n), .cfg_code(cfg), .cfg_za(za), .cfg_spare1(spare1),
     .cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .ser_sel(2'd0),
-    .rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data), .rom_ext(rom_ext), .rom_start(rom_start),
+    .rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data), .rom_ext(rom_ext), .rom_slot(rom_slot),
+    .rom_start(rom_start), .rom_pick(rom_pick), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
     .apb_fitted(apb_fitted), .apb_ld_we(apb_ld_we), .apb_ld_addr(apb_ld_addr),
     .apb_ld_data(apb_ld_data), .apb_run(apb_run),
     .mem_addr(mem_addr), .mem_rd(mem_rd), .mem_wr(mem_wr), .mem_be(mem_be),
@@ -157,6 +163,9 @@ module tb_core;
   int     errors = 0;
   bit     done = 0;
   bit     stop_hit = 0;
+  bit     romcheck = 0;
+  int     boot_slot = 0, boot_n = 0;
+  logic [7:0] boot_img [0:16383];
   string  end_reason = "maxclk";
 
   task automatic fail(input string msg);
@@ -468,6 +477,22 @@ module tb_core;
   int stoppc = -1;
   task automatic on_if1(input logic [22:0] pc, input logic [15:0] op);
     n_if1++;
+    if (romcheck && n_if1 <= 8) begin
+      logic [22:0] vec;
+      logic [15:0] want;
+      int a;
+      vec = {boot_img[4][6:0], boot_img[6], boot_img[7]};
+      a = int'(pc[13:0]) % boot_n;
+      want = {boot_img[a], boot_img[a + 1]};
+      $display("[%9.3f ms] romcheck: slot %0d, IF1 <%02h>%04h %04h, expected %04h", ms(), boot_slot,
+               pc[22:16], pc[15:0], op, want);
+      if ((n_if1 == 1 && pc != vec) || op != want) fail("IF1 is not from the expected boot slot");
+      if (n_if1 == 8) begin
+        end_reason = "romcheck";
+        stop_hit = 1;
+        done = 1;
+      end
+    end
     if (stoppc >= 0 && {pc[22:16], pc[15:0]} == 23'(stoppc) && !done) begin
       $display("[%9.3f ms] milestone: reached <%02h>%04h (+stoppc)", ms(), pc[22:16], pc[15:0]);
       end_reason = "stoppc";
@@ -666,8 +691,10 @@ module tb_core;
   // ---- run ----
   initial begin
     int fd, n, code;
-    string rom_file, ext_file;
+    string rom_file, rom1_file, ext_file;
     logic [7:0] rom_img [0:16383];
+    logic [7:0] rom1_img [0:16383];
+    int rom1_n;
     logic [7:0] ext_img [0:49151];
     int rom_n, ext_n;
     longint kpost, status_every, next_status, apbkdelay;
@@ -677,7 +704,17 @@ module tb_core;
     if ($value$plusargs("cfg=%d", code)) cfg = 3'(code);
     if ($value$plusargs("za=%d", code)) za = code[0];
     if ($value$plusargs("spare1=%d", code)) spare1 = code[0];
-    if (!$value$plusargs("rom=%s", rom_file)) rom_file = "boot.rom";
+    rom1_n = 0;
+    if ($value$plusargs("rom1=%s", rom1_file)) begin
+      fd = $fopen(rom1_file, "rb");
+      if (fd == 0) $fatal(1, "cannot open %s", rom1_file);
+      rom1_n = $fread(rom1_img, fd);
+      $fclose(fd);
+      if (rom1_n != 8192 && rom1_n != 16384) $fatal(1, "%s: %0d bytes, expected 8192 or 16384", rom1_file, rom1_n);
+    end
+    if ($value$plusargs("pick=%d", code)) rom_pick = code[0];
+    romcheck = $test$plusargs("romcheck");
+    if (!$value$plusargs("rom=%s", rom_file)) rom_file = rom1_n > 0 ? "" : "boot.rom";
     if (!$value$plusargs("img=%s", img_file)) img_file = "m20_boot.img";
     if (!$value$plusargs("out=%s", out_dir)) out_dir = "out";
     if (!$value$plusargs("keys=%s", keys)) keys = "";
@@ -706,11 +743,17 @@ module tb_core;
     cfg_twin = $test$plusargs("twin");
     if ($value$plusargs("stoppc=%h", code)) stoppc = code;
 
-    fd = $fopen(rom_file, "rb");
-    if (fd == 0) $fatal(1, "cannot open %s", rom_file);
-    rom_n = $fread(rom_img, fd);
-    $fclose(fd);
-    if (rom_n != 8192 && rom_n != 16384) $fatal(1, "%s: %0d bytes, expected 8192 or 16384", rom_file, rom_n);
+    rom_n = 0;
+    if (rom_file != "") begin
+      fd = $fopen(rom_file, "rb");
+      if (fd == 0) $fatal(1, "cannot open %s", rom_file);
+      rom_n = $fread(rom_img, fd);
+      $fclose(fd);
+      if (rom_n != 8192 && rom_n != 16384) $fatal(1, "%s: %0d bytes, expected 8192 or 16384", rom_file, rom_n);
+    end
+    boot_slot = (rom_pick ? rom1_n > 0 || rom_n == 0 : rom_n == 0) ? 1 : 0;
+    boot_n = boot_slot ? rom1_n : rom_n;
+    for (int i = 0; i < boot_n; i++) boot_img[i] = boot_slot ? rom1_img[i] : rom_img[i];
     ext_n = 0;
     if ($value$plusargs("ext=%s", ext_file)) begin
       fd = $fopen(ext_file, "rb");
@@ -752,11 +795,21 @@ module tb_core;
       img_mounted[2] <= 1'b0;
     end
     // ioctl downloads while the machine is held in reset
-    @(posedge clk); rom_ext <= 1'b0; rom_start <= 1'b1;
-    @(posedge clk); rom_start <= 1'b0;
-    for (int i = 0; i < rom_n; i++) begin
-      @(posedge clk); rom_wr <= 1'b1; rom_addr <= 16'(i); rom_data <= rom_img[i];
-      @(posedge clk); rom_wr <= 1'b0;
+    if (rom_n > 0) begin
+      @(posedge clk); rom_ext <= 1'b0; rom_slot <= 1'b0; rom_start <= 1'b1;
+      @(posedge clk); rom_start <= 1'b0;
+      for (int i = 0; i < rom_n; i++) begin
+        @(posedge clk); rom_wr <= 1'b1; rom_addr <= 16'(i); rom_data <= rom_img[i];
+        @(posedge clk); rom_wr <= 1'b0;
+      end
+    end
+    if (rom1_n > 0) begin
+      @(posedge clk); rom_ext <= 1'b0; rom_slot <= 1'b1; rom_start <= 1'b1;
+      @(posedge clk); rom_start <= 1'b0;
+      for (int i = 0; i < rom1_n; i++) begin
+        @(posedge clk); rom_wr <= 1'b1; rom_addr <= 16'(i); rom_data <= rom1_img[i];
+        @(posedge clk); rom_wr <= 1'b0;
+      end
     end
     if (ext_n > 0) begin
       @(posedge clk); rom_ext <= 1'b1; rom_start <= 1'b1;
