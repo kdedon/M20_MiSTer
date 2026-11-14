@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build apb.rom (hps_io ioctl index 0x40 = boot1.rom, or Load APB ROM) for
+# Build apb.rom (hps_io ioctl index 0x80 = boot2.rom, or Load APB ROM) for
 # the APB 1086 card.
 #
 #   scripts/make_apb_rom.sh [out] [rom]
-#     out   default: boot1.rom
+#     out   default: boot2.rom
 #     rom   16 KB 8086 image as seen at FC000, default apb-1086-2.0.bin
 #   ROMS=<dir>    overrides the firmware86 dump directory
 #   UCODE=<file>  8086 microcode (z8086 ucode.hex); fetched if unset
@@ -13,7 +13,7 @@
 #   4000-47FF  microcode, 512 words, 4 bytes each, little endian
 set -euo pipefail
 
-out="${1:-boot1.rom}"
+out="${1:-boot2.rom}"
 roms="${ROMS:-${HOME}/git/olivetti_m20/reference/hardware/firmware/firmware86/firmware86}"
 rom="${2:-${roms}/apb-1086-2.0.bin}"
 uc_url="https://raw.githubusercontent.com/nand2mario/z8086/596d9a6616b90c31f35b0d0947d4c1b11aa7a674/src/z8086/ucode.hex"
