@@ -16,6 +16,7 @@
 //   m20_ieee       IEEE-488 card (optional), slave 8259 on IR1
 //   m20_twin       twin RS-232 card (optional), slave 8259 on IR7
 //   m20_sound      AY-3-8910 sound card (optional)
+//   m20_speech     SP0256-AL2 speech card (optional), port 0x41
 //   m20_apb        APB 1086 8086 card (optional), bus master via /BUSREQ
 //
 // The UART (ser_*) goes to one RS-232 port, picked by ser_sel; every
@@ -34,6 +35,7 @@ module m20_core (
   input  logic             cfg_ieee,      // IEEE-488 card fitted
   input  logic             cfg_twin,      // twin RS-232 card fitted
   input  logic             cfg_sound,     // sound card fitted
+  input  logic             cfg_speech,    // speech card fitted
   input  logic [1:0]       ser_sel,       // UART on: 0 mainboard J7, 1 twin A, 2 twin B
 
   // ROM download: boot image into slot rom_slot (rom_ext = 0) or extension
@@ -54,6 +56,12 @@ module m20_core (
   input  logic [14:0]      apb_ld_addr,
   input  logic [7:0]       apb_ld_data,
   output logic             apb_run,
+
+  // Speech card: SP0256 mask ROM download, audio
+  input  logic             spk_rom_we,
+  input  logic [10:0]      spk_rom_addr,
+  input  logic [7:0]       spk_rom_data,
+  output logic signed [15:0] speech,
 
   // DRAM (SDRAM controller client)
   output logic [23:1]      mem_addr,
@@ -202,8 +210,8 @@ module m20_core (
   );
 
   // ------------------------------------------------------ expansion cards
-  logic        hd_sel, ieee_cs, ieee_cs16, twin_cs, twin_cs16, snd_cs;
-  logic [7:0]  hd_rdata, ieee_rdata, twin_rdata, snd_rdata;
+  logic        hd_sel, ieee_cs, ieee_cs16, twin_cs, twin_cs16, snd_cs, spk_cs;
+  logic [7:0]  hd_rdata, ieee_rdata, twin_rdata, snd_rdata, spk_rdata;
   logic [15:0] ieee_pic, twin_pic;
   logic [1:0]  tw_rxd, tw_txd, tw_cts_n, tw_dsr_n, tw_rts_n, tw_dtr_n;
 
@@ -228,8 +236,15 @@ module m20_core (
     .cs(snd_cs), .rdata(snd_rdata), .snd_l, .snd_r
   );
 
-  assign cs_exp      = hd_sel || ieee_cs || twin_cs || snd_cs;
-  assign exp_rdata   = hd_sel ? hd_rdata : ieee_cs ? ieee_rdata : twin_cs ? twin_rdata : snd_rdata;
+  m20_speech u_speech (
+    .clk, .rst_n, .en(cfg_speech), .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
+    .cs(spk_cs), .rdata(spk_rdata), .rom_we(spk_rom_we), .rom_waddr(spk_rom_addr),
+    .rom_wdata(spk_rom_data), .audio(speech)
+  );
+
+  assign cs_exp      = hd_sel || ieee_cs || twin_cs || snd_cs || spk_cs;
+  assign exp_rdata   = hd_sel ? hd_rdata : ieee_cs ? ieee_rdata : twin_cs ? twin_rdata :
+                       snd_cs ? snd_rdata : spk_rdata;
   assign cs_exp16    = ieee_cs16 || twin_cs16;
   assign exp_rdata16 = ieee_cs16 ? ieee_pic : twin_pic;
 
