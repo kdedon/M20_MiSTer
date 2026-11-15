@@ -60,3 +60,6 @@ __pycache__/
 # Whole-machine bench frames and logs
 tb/core/out*/
 tb/video/out/
+
+# SP0256-AL2 ROM for tb_spk_load (copyrighted, never committed)
+tb/exp/al2.bin

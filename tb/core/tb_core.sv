@@ -133,6 +133,7 @@ module tb_core;
     .rom_start(rom_start), .rom_pick(rom_pick), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
     .apb_fitted(apb_fitted), .apb_ld_we(apb_ld_we), .apb_ld_addr(apb_ld_addr),
     .apb_ld_data(apb_ld_data), .apb_run(apb_run),
+    .cfg_speech(1'b0), .spk_rom_we(1'b0), .spk_rom_addr(11'd0), .spk_rom_data(8'd0), .speech(),
     .mem_addr(mem_addr), .mem_rd(mem_rd), .mem_wr(mem_wr), .mem_be(mem_be),
     .mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_rvalid(mem_rvalid), .mem_ack(mem_ack),
     .mem_ready(mem_ready), .mem_refresh_ok(mem_refresh_ok),

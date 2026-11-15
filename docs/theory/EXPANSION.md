@@ -3,7 +3,9 @@
 RTL: `rtl/exp/m20_twin.sv` (G0221 twin RS-232 card), `m20_ieee.sv` (G0220
 IEEE-488 card), `m20_gpib.sv` (its 8291A/8292 registers), `m20_xpic.sv`
 (slave 8259 on a card), `m20_cascade.sv` (the vector mux on the
-mainboard bus), `m20_sound.sv` (Scott Baker's AY-3-8910 card).
+mainboard bus), `m20_sound.sv` (Scott Baker's AY-3-8910 card),
+`m20_speech.sv` (his speech card), `m20_sp0256.sv` (its SP0256-AL2) and
+`m20_spk_load.sv` (the SP0256 ROM download).
 
 ## 1. The cards
 
@@ -120,12 +122,49 @@ through 1K to the other, each channel loaded by 470R. The core uses
 them, shifted left 5, to the buzzer level. The schematic does not say
 which jack contact is tip; B is taken as left.
 
-## 7. Timing and resources
+## 7. Speech card (`m20_speech`, `m20_sp0256`)
+
+Scott Baker's M20 speech board (github.com/sbelectronics/olivetti,
+`speech/`, schematic rev 0.6): an SP0256A-AL2 with its own 3.12 MHz
+crystal, SE tied high, D0-D7 on A1-A8.
+
+```
+ 22V10:  CS0 = A15-A0 == 0x0041
+ 16V8:   /ALD = CS0 & IOREQ & /WR & /DS        write: allophone in
+         D0 = LRQ asserted, D1 = 0             read, D7-D2 float (0xFD/0xFC)
+```
+
+No interrupt (the 16V8's INT output has no equation) and no SBY readback.
+The board feeds its own LM358 filter and LM386 speaker; the core mixes
+the chip's samples at four times their level onto the buzzer, clipped to 16 bits (`M20.sv`).
+
+`m20_sp0256` runs the chip's microsequencer and 12-pole LPC filter from
+the 2 KB mask ROM at chip address 0x1000 (`boot3.rom`, ioctl index 0xC0,
+or OSD F4). At each 10 kHz tick (4800 clocks) the sequencer executes
+until an instruction loads a repeat count, then one sample is made:
+excitation (impulse every `per` samples, or the 15-bit LFSR noise when
+`per` = 0), optional interpolation of amplitude and period, then six
+two-pole stages as twelve sequential multiply-adds on one DSP. A write
+while a command is pending is dropped; LRQ reasserts when the sequencer
+takes the command, so software can queue one allophone ahead. Halted,
+the filter rings on with the last coefficients (latched at decode) to the
+next pitch or noise period boundary, where a pending command is taken. Until a
+ROM is loaded every byte reads 0, so each command halts at once.
+`m20_spk_load` bit-reverses every byte when byte 0 is 0x07 (`al2.bin`),
+so either dump loads as MAME's order.
+
+The getb return point is a 2-bit code decoded to constant states, so
+`st` is never loaded from a second state register: Quartus re-encodes
+both one-hot, and with `st <= gb_ret` the chip was silent on the
+DE10-Nano while every bench passed.
+
+## 8. Timing and resources
 
 Byte-rate logic; one KF8259 per card and two 8251s plus a KF8253 on the
-twin card. The sound card is one JT49 on the 2 MHz enable.
+twin card. The sound card is one JT49 on the 2 MHz enable. twin card. The SP0256 takes about 50 clocks per sample of the 4800
+available (a few hundred when the sequencer decodes), one M10K and one DSP.
 
-## 8. Inferred and assumed
+## 9. Inferred and assumed
 
 | item | status |
 |---|---|
@@ -136,15 +175,21 @@ twin card. The sound card is one JT49 on the 2 MHz enable.
 | Sound card 0x43 read D7-D2 = 1 | the 74HCT245 drives them from the idle AY bus; undefined on the board |
 | Sound card B left, C right | jack contacts not labelled |
 | JT49 envelope | 32 steps (YM2149) where the AY has 16; same period |
+| SP0256 sample rate 3.12 MHz / 312 = 10 kHz | the data sheet's figure; MAME divides by 336 (9.29 kHz) |
+| SP0256 data formats, coefficient table, 16-bit wrapping filter | taken from MAME's `sp0256.cpp` (Zbiciak/Lindner), not from silicon |
+| SP0256 output while halted | 0; MAME lets the filter ring out the last period |
 
-## 9. Verification
+## 10. Verification
 
 | bench | checks |
 |---|---|
 | `tb/exp/tb_twin.sv` | `m20_twin` with the mainboard 8259 as master: decode (ports, mirrors, nothing elsewhere or with the card out), modem status, the 8253 baud timer, a byte from channel A to B over a crossed cable at 9615 baud, channel B's RxRDY vectoring through the slave on IR7 |
 | `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers on an empty bus, the slave vectoring through IR1 |
 | `tb/exp/tb_sound.sv` | `m20_sound` on the I/O bus: decode, register read-back masks, I/O ports, deselect, tone period (TP 200, 0x234, 1, 0), envelope step timing (shape 0x0D) and sawtooth period (0x08), the stereo mix |
+| `tb/exp/tb_speech.sv` | `m20_speech` on the I/O bus: decode (0x41 only, nothing with the card out); without a ROM, LRQ drops on a write, reasserts within a noise period, a write while busy is dropped, output silent; with a synthetic ROM (`sp0256_test.hex`, every load/delta opcode, SETMODE, JMP, JSR/RTS, PAUSE, interpolation, noise) three allophones written by polling D0, LRQ held while one plays, and 2100 samples equal to a C model of MAME's algorithm |
+| `tb/exp/tb_sp0256.sv` | `m20_sp0256` on the real `al2.bin` (`make AL2=<file>`, skipped without it) against a sample-stepped copy of MAME's sequencer and filter: "daisy bell" (177 allophones written as soon as LRQ is up) every take time and the hash of 173306 samples; "scott was here" written 1000 samples after each LRQ, so the chip halts and rings between allophones |
+| `tb/exp/tb_spk_load.sv` | the real `al2.bin` (`make AL2=<file>`, skipped without it) through `hps_io` and `m20_spk_load` as boot3.rom, then MAME's order through OSD F4, then an APB download that must not write: every byte in MAME's order, allophone 0x3C taken within a noise period, a second command held, and 2484 samples (count, non-zero count, hash, first) equal to the C model |
 | `tb/core/tb_core.sv` `+twin`, `+ieee` | the ROM's and PCOS's device checks with the cards fitted |
 | `tb/core/tb_core.sv` `+sound` | logs PSG register writes from software |
 
-`make tb-exp` runs the three card benches.
+`make tb-exp` runs the six card benches.
