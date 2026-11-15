@@ -9,7 +9,7 @@ ROOT      := ../..
 include $(ROOT)/mk/periph.mk
 include $(ROOT)/mk/exp.mk
 
-BENCHES := tb_ieee tb_twin tb_sound tb_speech tb_spk_load tb_sp0256
+BENCHES := tb_ieee tb_twin tb_twintest tb_sound tb_speech tb_spk_load tb_sp0256
 OBJ     := obj_dir
 VFLAGS  := --binary --timing --timescale 1ns/1ps -j 2 \
            --x-initial unique --x-assign unique -Wno-fatal -Wno-lint -Wno-style \
