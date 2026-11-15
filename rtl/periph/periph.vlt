@@ -10,3 +10,8 @@ lint_off -file "*rtl/periph/KF8259_Control_Logic.sv"
 lint_off -file "rtl/periph/KF8259_Control_Logic.sv"
 lint_off -rule COMBDLY -file "*rtl/periph/KF8259_Control_Logic.sv"
 lint_off -rule COMBDLY -file "rtl/periph/KF8259_Control_Logic.sv"
+// Modified copy of vendored KF8253 counter (vendor style kept).
+lint_off -file "*rtl/periph/KF8253_Counter.sv"
+lint_off -file "rtl/periph/KF8253_Counter.sv"
+lint_off -rule COMBDLY -file "*rtl/periph/KF8253_Counter.sv"
+lint_off -rule COMBDLY -file "rtl/periph/KF8253_Counter.sv"

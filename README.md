@@ -87,6 +87,16 @@ Paths are relative to `games/M20`. The firmware goes to the ROM picked in **Boot
 
 A blank disk reads as formatted and empty: ROM 2.x reports `Invalid File Error 00 on Drive 10` and boots from the floppy. Prepare it under PCOS 2.x with `vformat 10:`. PCOS 1.x calls ROM 1.0 routines and does not run with ROM 2.x.
 
+### RS-232 test disk
+
+`twintest.cmd` tests the mainboard port and the twin card's ports A and B at 9600 8N1. Add it to a copy of your PCOS 2.0f disk:
+
+```
+scripts/make_twintest_disk.sh pcos20f.img games/M20/twintest.img
+```
+
+Set the twin card On, reset (the cards are fitted at reset), boot the disk with ROM 2.0f and type `twintest`. On the MiSTer, run a terminal on `/dev/ttyS1` at 9600 8N1, e.g. `picocom -b 9600 /dev/ttyS1`. Each port sends a banner, `M20 RS-232 test: port A, 9600 8N1. ...`, and echoes what it receives; the OSD Serial port picks the port the terminal sees. The screen shows whether the card was found (`Twin RS-232 card found, modem status 5F`; without it port 0x881 reads FF and only the mainboard port runs), each port's 8251 status after its banner, then each received byte with the 8251 status and, for A and B, the slave 8259's IRR and poll byte. ESC from the host or any M20 key ends it.
+
 ## OSD
 
 | Option | Meaning |
@@ -162,13 +172,12 @@ Tested on a DE10-Nano:
 - Black and white, 4 and 8 colours; 128 KB to 512 KB.
 - Floppy writes persist; the hard disk formats (`vformat 10:`, `hdisk`) under PCOS 4.1a.
 - APB card: MS-DOS 2.0 boots, formats and copies floppies, runs with a hard disk mounted; Tab+Esc returns to the Z8001.
-- RS-232 both ways in OLITERM (4800 8N2).
+- RS-232 both ways in OLITERM (4800 8N2); TWINTEST at 9600 on the mainboard port and twin card ports A and B.
 - US and German keyboards.
 
 Known issues:
 
 - The bell from software (`PRINT CHR$(7)`) is silent on hardware, though the power-on beep sounds and simulation rings it.
-- The twin RS-232 card is untested: no PCOS program found opens its ports.
 - Under ROM 2.x, CP/M-8000 shows a stray pixel row, as in MAME.
 
 How the core works: [docs/theory](docs/theory/README.md).

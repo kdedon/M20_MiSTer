@@ -162,6 +162,27 @@ module tb_pit;
     check("OUT2 period (0xF062, 20.00 Hz)", p, 61538 * CE);
     check("OUT2 high time (low for one clock)", h, 61537 * CE);
 
+    // A control word restarts the LSB/MSB sequences even with the same
+    // format: a count left at its LSB, then the full count.
+    io_write(16'h0127, 16'h0036);
+    io_write(16'h0121, 16'h0099);
+    io_write(16'h0127, 16'h0036);
+    io_write(16'h0121, 16'h0008);
+    io_write(16'h0121, 16'h0000);
+    period_clk(0, p, h);
+    check("OUT0 period after a half-written count", p, 8 * CE);
+    // The same for reads: one byte of a latched count, then a new latch.
+    io_write(16'h0127, 16'h0000);
+    io_read8(16'h0121, l1);
+    io_write(16'h0127, 16'h0036);
+    io_write(16'h0121, 16'h0008);
+    io_write(16'h0121, 16'h0000);
+    clocks(20 * CE);
+    io_write(16'h0127, 16'h0000);
+    io_read8(16'h0121, l1);
+    io_read8(16'h0121, h1);
+    check_range("latched count after a half read, LSB first", int'({h1, l1}), 1, 8);
+
     finish();
   end
 
