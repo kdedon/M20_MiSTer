@@ -16,6 +16,7 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 - Optional expansion cards: twin RS-232 (two 8251, 8253, slave 8259) and IEEE-488 (8291A/8292 registers only, nothing on the bus).
 - Boot ROM of 8 KB (2732) or 16 KB (2764), 1.x and 2.x held at once, and the three extension ROM sockets.
 - Optional APB 1086 8086 card (MS-DOS 2.0, needs boot ROM 2.0d or 2.0f).
+- Optional SP0256-AL2 speech card (Scott Baker's board, port 0x41).
 
 ## Installation
 
@@ -47,6 +48,12 @@ ROMs are not included.
 ```
 scripts/make_apb_rom.sh games/M20/boot2.rom
 ```
+
+### SP0256-AL2 ROM
+
+The speech card needs the chip's 2 KB mask ROM as `games/M20/boot3.rom` (loaded at start), or loaded with **Load SP0256-AL2 ROM**: `al2.bin` from http://spatula-city.org/~im14u2c/sp0256-al2/ (distributed with Microchip's permission) or MAME's `sp0256-al2.bin`; the core takes either bit order. Without it the card answers but stays silent.
+
+Speech demo: the board's Forth words in [sbelectronics/olivetti](https://github.com/sbelectronics/olivetti) `forth/say.f` (`41 in 1 and` waits for LRQ, `41 out` sends an allophone). Copy `c/build/lbforth.cmd` and `forth/say.f` to a PCOS disk (e.g. with Christian Groessler's `m20` floppy tool), run `lbforth` and load or type `say.f`; it says "Scott was here".
 
 ### Disk images
 
@@ -96,9 +103,11 @@ A blank disk reads as formatted and empty: ROM 2.x reports `Invalid File Error 0
 | Serial port | RS-232 port on the MiSTer UART: mainboard, twin card A or B. The others see an idle line. |
 | APB 8086 card | Fit the card. ROM 2.x then asks "Select Alternate CPU (y/n)?" |
 | Sound card | Fit the AY-3-8910 card |
+| Speech card | Fit the SP0256-AL2 card |
 | Load Firmware | Load a boot ROM into the picked slot |
 | Load extension ROM | Load the extension sockets |
 | Load APB ROM | Load the APB image |
+| Load SP0256-AL2 ROM | Load the speech chip's ROM |
 | Reset | |
 
 Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v8.CFG`; delete it to return to the defaults.
@@ -188,6 +197,7 @@ This core was developed with AI assistance (Claude, by Anthropic): writing and r
 
 - Z8001 CPU: k8000.
 - 8086 CPU: z8086 by nand2mario (Apache 2.0), running the original Intel microcode.
+- Speech card: designed by Scott Baker (smbaker.com, github.com/sbelectronics/olivetti). SP0256 synthesis follows the SP0256 emulation by Joseph Zbiciak and Tim Lindner (MAME, BSD-3-Clause).
 - 8259, 8253, 8255: KF8259/KF8253/KF8255 by Kitune-san (MIT).
 - FD1797: derived from sorgelig's wd1793 (GPL).
 - MC6845 and SDRAM controller: from C900_MiSTer and NeoGeo_MiSTer.
