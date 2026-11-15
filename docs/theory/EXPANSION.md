@@ -184,12 +184,15 @@ available (a few hundred when the sequencer decodes), one M10K and one DSP.
 | bench | checks |
 |---|---|
 | `tb/exp/tb_twin.sv` | `m20_twin` with the mainboard 8259 as master: decode (ports, mirrors, nothing elsewhere or with the card out), modem status, the 8253 baud timer, a byte from channel A to B over a crossed cable at 9615 baud, channel B's RxRDY vectoring through the slave on IR7 |
+| `tb/exp/tb_twintest.sv` | TWINTEST's register sequence on the twin card, U131 and the UART routing: banners and echoes at 9615 baud on M, A and B as the OSD port moves, slave IRR and poll (0x81/0x83 transmitters, 0x80/0x82 receivers), the master kept quiet by its IMR; one acknowledge before set-up, as under PCOS |
 | `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers on an empty bus, the slave vectoring through IR1 |
 | `tb/exp/tb_sound.sv` | `m20_sound` on the I/O bus: decode, register read-back masks, I/O ports, deselect, tone period (TP 200, 0x234, 1, 0), envelope step timing (shape 0x0D) and sawtooth period (0x08), the stereo mix |
 | `tb/exp/tb_speech.sv` | `m20_speech` on the I/O bus: decode (0x41 only, nothing with the card out); without a ROM, LRQ drops on a write, reasserts within a noise period, a write while busy is dropped, output silent; with a synthetic ROM (`sp0256_test.hex`, every load/delta opcode, SETMODE, JMP, JSR/RTS, PAUSE, interpolation, noise) three allophones written by polling D0, LRQ held while one plays, and 2100 samples equal to a C model of MAME's algorithm |
 | `tb/exp/tb_sp0256.sv` | `m20_sp0256` on the real `al2.bin` (`make AL2=<file>`, skipped without it) against a sample-stepped copy of MAME's sequencer and filter: "daisy bell" (177 allophones written as soon as LRQ is up) every take time and the hash of 173306 samples; "scott was here" written 1000 samples after each LRQ, so the chip halts and rings between allophones |
 | `tb/exp/tb_spk_load.sv` | the real `al2.bin` (`make AL2=<file>`, skipped without it) through `hps_io` and `m20_spk_load` as boot3.rom, then MAME's order through OSD F4, then an APB download that must not write: every byte in MAME's order, allophone 0x3C taken within a noise period, a second command held, and 2484 samples (count, non-zero count, hash, first) equal to the C model |
-| `tb/core/tb_core.sv` `+twin`, `+ieee` | the ROM's and PCOS's device checks with the cards fitted |
+| `tb/core/tb_core.sv` `+twin`, `+ieee` | the ROM's and PCOS's device checks with the cards fitted; with `+sertx`, TWINTEST under PCOS 2.0f |
+| `tb/core` `make twintest` | TWINTEST's codefile on the whole core without PCOS (`twinrom.s`: reset vector, PSA, console calls to port 0x51): card found, banners on M, A and B, each status, the TxRDY polls, echoes and console lines for bytes on A, B and M, ESC ends |
+| `tb/core` `make twintest TWPCOS=1` | the same after `twinpre.s` leaves the mainboard 8251 and 8253 as ROM 2.0f does and the twin card part-programmed: 8251 A waiting for a sync character, 8251 B sending a break with a byte pending, 8253 counter 0 without a count and counter 1 with only its LSB, the slave 8259 after ICW1 |
 | `tb/core/tb_core.sv` `+sound` | logs PSG register writes from software |
 
-`make tb-exp` runs the six card benches.
+`make tb-exp` runs the seven card benches.

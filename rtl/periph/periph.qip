@@ -8,7 +8,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8259/KF8259_Interrup
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8259/KF8259_Priority_Resolver.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8259/KF8259.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8253/KF8253_Control_Logic.sv
-set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8253/KF8253_Counter.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/periph/KF8253_Counter.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8253/KF8253.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8255/KF8255_Control_Logic.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/vendor/KF8255/KF8255_Group.sv

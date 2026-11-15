@@ -1,8 +1,11 @@
-// KF8259 by Kitune-san (MIT), with one change marked M20: INT drops while
+// KF8259 by Kitune-san (MIT), with two changes marked M20.  INT drops while
 // no acknowledge is in progress and no request remains (edge request
 // withdrawn before INTA, or masked), instead of staying high and later
 // returning the default IR7.  The ROM polls away the keyboard's IR4 with
 // VI disabled; a later `ei vi` must not take vector 7.
+// ICW1 restarts the acknowledge sequence: a slave that counted the
+// master's two-pulse acknowledges before ICW4 (MCS-80 mode wants three)
+// would otherwise stay mid-sequence, its IRR frozen and polls ignored.
 //
 // KF8259_Control_Logic
 //
@@ -213,6 +216,8 @@ module KF8259_Control_Logic (
 
     always_ff @(posedge clock, posedge reset) begin
         if (reset)
+            control_state <= CTL_READY;
+        else if (write_initial_command_word_1 == 1'b1)    // M20
             control_state <= CTL_READY;
         else
             control_state <= next_control_state;
