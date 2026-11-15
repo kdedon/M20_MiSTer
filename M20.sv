@@ -43,6 +43,7 @@ assign USER_OUT  = 7'h7F;
 //   15:14   serial port on the UART: mainboard, twin A, twin B
 //   16      APB 1086 8086 card
 //   17      AY-3-8910 sound card
+//   18      SP0256 speech card
 //   122:121 aspect ratio
 //////////////////////////////////////////////////////////////////
 
@@ -71,12 +72,14 @@ localparam CONF_STR = {
 	"O[15:14],Serial port,Mainboard,Twin card A,Twin card B;",
 	"O[16],APB 8086 card,Off,On;",
 	"O[17],Sound card,Off,On;",
+	"O[18],Speech card,Off,On;",
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"-;",
 	"F1,ROMBIN,Load Firmware;",
 	"F2,ROMBIN,Load extension ROM;",
 	"F3,ROM,Load APB ROM;",
+	"F4,ROM,Load SP0256-AL2 ROM;",
 	"R[0],Reset;",
 	"v,8;",
 	"V,v",`BUILD_DATE
@@ -188,13 +191,14 @@ c900_rst_sync u_rst (.clk(clk_sys), .arst(reset_req), .pll_locked(pll_locked), .
 reg [2:0] cfg_code = 3'd6;
 reg       cfg_za     = 1'b0;
 reg       cfg_spare1 = 1'b1;
-reg       cfg_ieee, cfg_twin, cfg_apb, cfg_sound;
+reg       cfg_ieee, cfg_twin, cfg_apb, cfg_sound, cfg_speech;
 always @(posedge clk_sys) begin
 	if (!rst_n) begin
 		cfg_ieee <= status[12];
 		cfg_twin <= status[13];
 		cfg_apb  <= status[16];
 		cfg_sound <= status[17];
+		cfg_speech <= status[18];
 		case (status[7:5])
 			3'd0: cfg_code <= 3'd6;   // 128K cards, B/W
 			3'd1: cfg_code <= 3'd7;   // 32K cards, B/W
@@ -238,6 +242,16 @@ wire rom_start = ioctl_download && !dl_q && rom_index;
 // boot2.rom (index 0x80) or Load APB ROM (index 3): 18 KB APB image.
 wire apb_ld_we = ioctl_download && ioctl_wr && (ioctl_index[7:0] == 8'h80 || ioctl_index[5:0] == 6'd3) &&
                  (ioctl_addr[26:15] == 12'd0);
+
+// boot3.rom (index 0xC0) or Load SP0256-AL2 ROM (index 4): 2 KB mask ROM.
+wire        spk_rom_we;
+wire [10:0] spk_rom_addr;
+wire  [7:0] spk_rom_data;
+m20_spk_load u_spk_load (
+	.clk(clk_sys), .ioctl_download(ioctl_download), .ioctl_wr(ioctl_wr), .ioctl_index(ioctl_index),
+	.ioctl_addr(ioctl_addr), .ioctl_dout(ioctl_dout),
+	.we(spk_rom_we), .addr(spk_rom_addr), .data(spk_rom_data)
+);
 
 ///////////////////////   MEMORY   ///////////////////////////////
 
@@ -351,6 +365,7 @@ wire       ce_pix, hsync, vsync, hblank, vblank;
 wire [7:0] vid_r, vid_g, vid_b;
 wire       beep, led_fdd, apb_run;
 wire [9:0] snd_l, snd_r;
+wire signed [15:0] speech;
 
 m20_core u_core (
 	.clk(clk_sys), .rst_n(rst_n),
@@ -361,6 +376,8 @@ m20_core u_core (
 	.rom_pick(status[1]), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
 	.apb_fitted(cfg_apb), .apb_ld_we(apb_ld_we), .apb_ld_addr(ioctl_addr[14:0]), .apb_ld_data(ioctl_dout),
 	.apb_run(apb_run),
+	.cfg_speech(cfg_speech), .spk_rom_we(spk_rom_we), .spk_rom_addr(spk_rom_addr),
+	.spk_rom_data(spk_rom_data), .speech(speech),
 	.mem_addr(mem_addr), .mem_rd(mem_rd), .mem_wr(mem_wr), .mem_be(mem_be),
 	.mem_wdata(mem_wdata), .mem_rdata(mem_rdata), .mem_rvalid(mem_rvalid), .mem_ack(mem_ack),
 	.mem_ready(sdram_ready), .mem_refresh_ok(mem_refresh_ok),
@@ -381,12 +398,18 @@ m20_core u_core (
 ///////////////////////   AUDIO   ////////////////////////////////
 
 // Keyboard buzzer (8048 P27): m20_kbd toggles beep at 3100 Hz during a bell.
-// The sound card adds up to 0x33A0.
-wire [15:0] beep_lvl = beep ? 16'h1800 : 16'h0000;
+// Signed mix: buzzer 0x1800, sound card up to 0x33A0, speech x4 (the
+// card's own amplifier makes up the chip's low level), clipped to 16 bits.
+wire signed [17:0] mix_c = (beep ? 18'sh01800 : 18'sh00000) + ($signed({{2{speech[15]}}, speech}) <<< 2);
+wire signed [17:0] mix_l = mix_c + $signed({3'b000, snd_l, 5'd0});
+wire signed [17:0] mix_r = mix_c + $signed({3'b000, snd_r, 5'd0});
+function automatic [15:0] clip16(input signed [17:0] v);
+	clip16 = (v > 18'sh07FFF) ? 16'h7FFF : (v < -18'sh08000) ? 16'h8000 : v[15:0];
+endfunction
 reg  [15:0] audio_l = 16'h0000, audio_r = 16'h0000;
 always @(posedge clk_sys) begin
-	audio_l <= beep_lvl + {1'b0, snd_l, 5'd0};
-	audio_r <= beep_lvl + {1'b0, snd_r, 5'd0};
+	audio_l <= clip16(mix_l);
+	audio_r <= clip16(mix_r);
 end
 
 assign AUDIO_S   = 1;

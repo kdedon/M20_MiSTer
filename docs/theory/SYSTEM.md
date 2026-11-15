@@ -259,7 +259,8 @@ stays only in BRAM.
 - **Audio.** `beep` (the keyboard unit's 3100 Hz tone) becomes a signed
   16-bit square wave of amplitude 0x1800 on both channels (`AUDIO_S = 1`,
   `AUDIO_MIX = 0`). The sound card's `snd_l`/`snd_r` (0-413) are added,
-  shifted left 5 (at most 0x33A0); registered on `clk_sys`, they change at
+  shifted left 5 (at most 0x33A0), and the speech card's
+  samples times four, the sum clipped to 16 bits; registered on `clk_sys`, they change at
   most every 24 clocks ([EXPANSION.md](EXPANSION.md)).
 - **Video.** `video_mixer` with `LINE_LENGTH = 660`, no HQ2x, no gamma;
   the scandoubler follows `forced_scandoubler` (the 18.75 kHz lines need
