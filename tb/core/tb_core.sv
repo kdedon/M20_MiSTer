@@ -34,6 +34,16 @@
 //   after the first /NMI, the ROM's card probe); the 8086 start counts as leaving
 //   the ROM.  With the card, key '^' is COMMAND+RESET (code 0x90).
 //   +kgap=<clk> sets the gap after each key (default 80 ms).
+//
+// Serial host (9600 8N1): every byte on the UART (H) and on the three port
+// transmitters (M mainboard, A and B twin card) is logged.  +sersel=<n>
+// sets the OSD port.  +sertx=<text> is sent on the UART once the lines have
+// been quiet for 200 ms after the first byte, one byte per 50 ms ('@n'
+// switches the port, '~' is CR, '^' ESC); the run then ends 1 s after it.
+// +serexpect=<s:text/...> fails the run unless stream s (H, M, A, B) holds
+// each text.  Stream C is the bytes written to port 0x51 (unused on the
+// board), the console of a test ROM; each line is logged at its CR, and
+// a CR must be followed by LF.
 `default_nettype none
 module tb_core;
   import z8000_zbus_pkg::*;
@@ -61,6 +71,8 @@ module tb_core;
   logic [1:0]  rom_loaded;
   logic        rom_boot;
   logic        cfg_ieee = 1'b0, cfg_twin = 1'b0, cfg_sound = 1'b0;
+  logic [1:0]  ser_sel = 2'd0;
+  logic        ser_rxd = 1'b1;
   logic [10:0] ps2_key = 11'd0;
   logic        apb_fitted = 1'b0, apb_ld_we = 1'b0, apb_run;
   logic [14:0] apb_ld_addr = '0;
@@ -128,7 +140,7 @@ module tb_core;
   logic [9:0] snd_l, snd_r;
   m20_core dut (
     .clk(clk), .rst_n(rst_n), .cfg_code(cfg), .cfg_za(za), .cfg_spare1(spare1),
-    .cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .cfg_sound(cfg_sound), .ser_sel(2'd0),
+    .cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .cfg_sound(cfg_sound), .ser_sel(ser_sel),
     .rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data), .rom_ext(rom_ext), .rom_slot(rom_slot),
     .rom_start(rom_start), .rom_pick(rom_pick), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
     .apb_fitted(apb_fitted), .apb_ld_we(apb_ld_we), .apb_ld_addr(apb_ld_addr),
@@ -144,7 +156,7 @@ module tb_core;
     .hd_mounted(d_mounted[3:2]), .hd_lba(hd_lba), .hd_rd(hd_rd), .hd_wr(hd_wr),
     .hd_ack(d_ack[3:2]), .hd_buff_din(hd_din),
     .ps2_key(ps2_key), .osd_active(1'b0), .kbd_layout(layout),
-    .ser_rxd(1'b1), .ser_txd(ser_txd),
+    .ser_rxd(ser_rxd), .ser_txd(ser_txd),
     .ser_rts_n(ser_rts_n), .ser_dtr_n(ser_dtr_n),
     .ce_pix(ce_pix), .vid_r(vid_r), .vid_g(vid_g), .vid_b(vid_b),
     .hsync(hsync), .vsync(vsync), .hblank(hblank), .vblank(vblank),
@@ -317,6 +329,8 @@ module tb_core;
   int     same_pc = 0;
   bit     left_rom = 0;
   longint t_left_rom = 0;
+  string  con_line = "";
+  string  ser_seen [5];                      // serial H, M, A, B; console C
   int     n_if1 = 0;
 
   always @(posedge clk) if (rst_n) begin
@@ -324,6 +338,13 @@ module tb_core;
     if (p_ds && !ds_n && !c_rw) c_wdata = ad;
     if (!p_ds && ds_n && c_st == ST_IO && iolog_from >= 0 && clk_n >= iolog_from && !c_rw)
       io_event($sformatf("OUT %04h <- %04h", c_addr, c_wdata));
+    if (!p_ds && ds_n && c_st == ST_IO && !c_rw && c_addr == 16'h0051) begin
+      ser_seen[4] = {ser_seen[4], string'(c_wdata[7:0])};
+      if (c_wdata[7:0] == 8'h0D) begin
+        $display("[%9.3f ms] con %s", ms(), con_line);
+        con_line = "";
+      end else if (c_wdata[7:0] != 8'h0A) con_line = {con_line, string'(c_wdata[7:0])};
+    end
     if (!p_ds && ds_n && c_st == ST_IO && !c_rw && c_addr[15:11] == 5'd0 && c_addr[8:5] == 4'b0101)
       $display("[%9.3f ms] kbd 8251 %s <- %02h", ms(), c_addr[1] ? "ctl" : "data", c_wdata[7:0]);
     if (p_as && !as_n) begin
@@ -585,6 +606,7 @@ module tb_core;
 
   task automatic snap(input string name);
     int f0;
+    if (fw == 0 || fh == 0) return;          // no picture (CRTC not set up)
     dump_name = name;
     dump_req = 1;
     f0 = frames;
@@ -693,6 +715,125 @@ module tb_core;
       key_event(ps2_code(bootkey[0]), 1'b0);
     end
   end
+
+  // ---- serial host ----
+  localparam int SER_BIT = 4992;             // 48 MHz / 9615 Hz
+  longint ser_last = -1;
+  bit     ser_done = 0;
+  string  sertx = "";
+
+  function automatic bit ser_line(input int i);
+    case (i)
+      0: return ser_txd;
+      1: return dut.u_rs232.mb_txd;
+      2: return dut.u_rs232.tw_txd[0];
+      default: return dut.u_rs232.tw_txd[1];
+    endcase
+  endfunction
+
+  function automatic string ser_show(input logic [7:0] b);
+    if (b >= 8'h20 && b < 8'h7F) return $sformatf("'%c'", b);
+    return $sformatf("%02h", b);
+  endfunction
+
+  // Waits are on clk_n: concurrent repeat loops share their count.
+  task automatic ser_mon(input int i);
+    string tag;
+    logic [7:0] b;
+    longint t0;
+    tag = i == 0 ? "H" : i == 1 ? "M" : i == 2 ? "A" : "B";
+    forever begin
+      @(posedge clk);
+      if (rst_n && !ser_line(i)) begin
+        t0 = clk_n;
+        while (clk_n < t0 + SER_BIT / 2) @(posedge clk);
+        if (!ser_line(i)) begin
+          for (int k = 0; k < 8; k++) begin
+            while (clk_n < t0 + SER_BIT / 2 + SER_BIT * (k + 1)) @(posedge clk);
+            b[k] = ser_line(i);
+          end
+          while (clk_n < t0 + SER_BIT / 2 + SER_BIT * 9) @(posedge clk);
+          if (!ser_line(i)) $display("[%9.3f ms] ser %s framing error", ms(), tag);
+          ser_seen[i] = {ser_seen[i], string'(b)};
+          ser_last = clk_n;
+          $display("[%9.3f ms] ser %s %s", ms(), tag, ser_show(b));
+        end
+      end
+    end
+  endtask
+
+  initial fork
+    ser_mon(0); ser_mon(1); ser_mon(2); ser_mon(3);
+  join_none
+
+  task automatic ser_wait(input longint n);
+    longint t0;
+    t0 = clk_n;
+    while (clk_n < t0 + n) @(posedge clk);
+  endtask
+
+  task automatic ser_send(input logic [7:0] b);
+    longint t0;
+    $display("[%9.3f ms] ser host sends %s on port %0d", ms(), ser_show(b), ser_sel);
+    t0 = clk_n;
+    for (int k = 0; k < 10; k++) begin
+      ser_rxd <= k == 0 ? 1'b0 : k == 9 ? 1'b1 : b[k - 1];
+      while (clk_n < t0 + SER_BIT * (k + 1)) @(posedge clk);
+    end
+  endtask
+
+  initial begin
+    int code;
+    if ($value$plusargs("sersel=%d", code)) ser_sel = 2'(code);
+    if ($value$plusargs("sertx=%s", sertx)) begin
+      wait (ser_last >= 0);
+      while (clk_n - ser_last < 64'd9_600_000) @(posedge clk);
+      for (int i = 0; i < sertx.len(); i++) begin
+        if (sertx[i] == "@" && i + 1 < sertx.len()) begin
+          i++;
+          ser_sel <= 2'(sertx[i] - "0");
+          $display("[%9.3f ms] ser host on port %c", ms(), sertx[i]);
+          ser_wait(480_000);
+          continue;
+        end
+        ser_send(sertx[i] == "~" ? 8'h0D : sertx[i] == "^" ? 8'h1B : sertx[i]);
+        ser_wait(2_400_000);
+      end
+      ser_wait(48_000_000);
+      ser_done = 1;
+    end
+  end
+
+  task automatic ser_check();
+    string spec, item, con;
+    int s0;
+    con = ser_seen[4];
+    for (int k = 0; k < con.len(); k++)
+      if (con[k] == 8'h0D && (k + 1 == con.len() || con[k + 1] != 8'h0A)) begin
+        fail("console: CR without LF");
+        break;
+      end
+    if (!$value$plusargs("serexpect=%s", spec)) return;
+    s0 = 0;
+    for (int i = 0; i <= spec.len(); i++) begin
+      if (i == spec.len() || spec[i] == "/") begin
+        item = spec.substr(s0, i - 1);
+        s0 = i + 1;
+        if (item.len() > 2 && item[1] == ":") begin
+          int st;
+          string txt;
+          bit hit;
+          st = item[0] == "H" ? 0 : item[0] == "M" ? 1 : item[0] == "A" ? 2 : item[0] == "B" ? 3 : 4;
+          txt = item.substr(2, item.len() - 1);
+          hit = 0;
+          for (int k = 0; k + txt.len() <= ser_seen[st].len(); k++)
+            if (ser_seen[st].substr(k, k + txt.len() - 1) == txt) hit = 1;
+          if (hit) $display("serial: stream %c holds \"%s\"", item[0], txt);
+          else fail($sformatf("serial: stream %c lacks \"%s\"", item[0], txt));
+        end
+      end
+    end
+  endtask
 
   // ---- run ----
   initial begin
@@ -871,7 +1012,7 @@ module tb_core;
         begin
           longint t_k;
           t_k = clk_n;
-          while (clk_n - t_k < kpost && clk_n < maxclk) @(posedge clk);
+          while ((sertx != "" ? !ser_done : clk_n - t_k < kpost) && clk_n < maxclk) @(posedge clk);
         end
         end_reason = "keys typed";
         done = 1;
@@ -882,6 +1023,7 @@ module tb_core;
       end
     end
     snap("last.ppm");
+    ser_check();
     if ($test$plusargs("dumpend")) $writememh({out_dir, "/dram_end.hex"}, u_sdram.mem);
 
     $display("end (%s): %0d clocks (%.3f s machine time), %0d frames, %0d IF1, last IF1 <%02h>%04h",

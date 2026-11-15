@@ -17,6 +17,11 @@
 #                        APB 1086 card fitted (apb.rom built by make_apb_rom.sh;
 #                        UCODE=<file> for a local microcode copy), APBKEYS typed
 #                        at the "Select Alternate CPU" prompt
+#   make twintest        TWINTEST (sw/twintest) on the core without PCOS: a ROM stub
+#                        (twinrom.s, mktwinrom.py) gives it the console on port 0x51;
+#                        twin card fitted, banners and echoes on M, A, B checked
+#   make twintest TWPCOS=1   the same, the serial devices first left as ROM 2.0f and
+#                        PCOS leave them and part-programmed (twinpre.s)
 #   make clean
 # A run takes about 45 min (PCOS prompt at 17 s machine time).
 # The image is copied and the boot ROM built into obj_dir (the bench writes the image).
@@ -55,7 +60,7 @@ BOOT_ROM ?= $(OBJ)/boot$(ROM).rom
 CARD_ARGS := $(if $(CARDS),+ieee +twin)
 APB_ARGS   := $(if $(APB),+apb=$(HERE)/$(OBJ)/apb.rom +apbkeys=$(APBKEYS),)
 
-.PHONY: all run clean
+.PHONY: all run twintest clean
 
 all: run
 
@@ -82,6 +87,22 @@ run: $(OBJ)/Vtb_core $(BOOT_ROM) $(if $(APB),$(OBJ)/apb.rom)
 	  +keys=$(KEYS) $(APB_ARGS) $(RUNARGS) | tee $(HERE)/$(OUT)/run.log
 	@for f in $(OUT)/*.ppm; do python3 -I ppm2png.py $$f > /dev/null; done
 	@grep -q '^PASS' $(OUT)/run.log
+
+TW_TX  := @1k@2j@0q@1^
+TW_E1  := C:Twin RS-232 card found, modem status 5F/C:M status 85/C:A status 85/C:B status 85
+TW_E2  := /C:TxRDY poll: A 81  B 83/C:A rx 6B/C:status 87 IRR 02 poll 80
+TW_E3  := /C:B rx 6A/C:status 87 IRR 0A poll 82/C:M rx 71/C:Done.
+TW_E4  := /A:port A, 9600 8N1/B:port B, 9600 8N1/M:port M, 9600 8N1/H:port A/H:k/H:j/H:q
+twintest: $(OBJ)/Vtb_core
+	@mkdir -p $(OUT)
+	python3 -I mktwinrom.py $(if $(TWPCOS),--pcos) $(ROOT)/sw/twintest/twintest.cmd $(OBJ)/twintest.rom
+	cp $(IMG_SRC) $(OBJ)/twintest.img
+	chmod u+w $(OBJ)/twintest.img
+	cd $(ROOT) && stdbuf -oL $(HERE)/$(OBJ)/Vtb_core $(RUNFL) +cfg=5 +za=0 +rom20 +twin +sersel=1 \
+	  +rom=$(HERE)/$(OBJ)/twintest.rom +img=$(HERE)/$(OBJ)/twintest.img +out=$(HERE)/$(OUT) \
+	  +stoppc=4006a +maxclk=96000000 '+sertx=$(TW_TX)' '+serexpect=$(TW_E1)$(TW_E2)$(TW_E3)$(TW_E4)' \
+	  | tee $(HERE)/$(OUT)/twintest.log
+	@grep -q '^PASS' $(OUT)/twintest.log
 
 clean:
 	rm -rf obj_dir obj_* out out_*

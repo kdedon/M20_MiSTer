@@ -4,8 +4,9 @@ RTL: `rtl/periph/m20_pic.sv` (8259, U33), `m20_pit.sv` (8253, U152),
 `m20_ppi.sv` (8255, U62), `i8251.sv` (USART, U22 keyboard and U131
 RS-232), `m20_rs232.sv` (U131 and the UART routing), `m20_kbd.sv` (the
 keyboard unit). The Intel chips wrap the vendored KF8259/KF8253/KF8255
-(`rtl/vendor/KF82*`); `rtl/periph/KF8259_Control_Logic.sv` is a changed
-copy of one KF8259 file.
+(`rtl/vendor/KF82*`); `rtl/periph/KF8259_Control_Logic.sv` and
+`rtl/periph/KF8253_Counter.sv` are changed copies of one KF8259 and one
+KF8253 file.
 
 ## 1. Common wrapper shape
 
@@ -60,6 +61,11 @@ or masked), where the original kept INT High and later answered with the
 default IR7. The ROM polls away the keyboard's IR4 with VI disabled; a
 later `ei vi` must not take vector 7.
 
+It also returns the acknowledge sequence to idle on ICW1. A card's slave
+sees every two-pulse acknowledge of the master; before ICW4 it is in
+MCS-80 mode, waits for a third pulse, and without the reset stays
+mid-sequence after set-up: IRR frozen, polls ignored.
+
 ## 3. 8253 PIT (`m20_pit`)
 
 Ports 0x121/0x123/0x125 counters 0-2, 0x127 control. All CLK inputs are
@@ -73,8 +79,11 @@ GATEs are tied High.
 | 2 | count 0xF062, mode 2 | `pit_out2`: 20 Hz, the NVI tick |
 
 The vendored copy (from PCXT_MiSTer) carries an LSB/MSB preset fix over
-upstream KF8253, which the wrapper header names. The twin card reuses
-`m20_pit` for its baud timer.
+upstream KF8253, which the wrapper header names. `KF8253_Counter.sv`
+also restarts the LSB/MSB write and read sequences on every control word,
+as the 8253 does; KF8253 restarted them only when the read/load format
+changed, so after a count left at its LSB the next `0x36, LSB, MSB` loaded
+the LSB as the MSB. The twin card reuses `m20_pit` for its baud timer.
 
 ## 4. 8255 PPI (`m20_ppi`)
 
@@ -188,6 +197,7 @@ layout.
 | item | status |
 |---|---|
 | 8259 INT drop on withdrawn request (the changed KF file) | the ROM's keyboard poll needs it; the data sheet gives IR7 for a request withdrawn during the acknowledge; the original KF core also kept INT High, which the ROM's `ei vi` would then take |
+| 8259 acknowledge sequence reset on ICW1 (the changed KF file) | a slave set up after the master has acknowledged other requests; the data sheet lists what ICW1 resets but not the INTA pulse count |
 | 8255 constant inputs (printer not ready, RING/SIGDET inactive, /STB B Low) | chosen so the ROM's device checks pass without a printer |
 | CTS and DSR asserted everywhere | the MiSTer UART's modem lines are not forwarded |
 | Keyboard half-duplex rule and reply priority | the 8048 firmware is not available; inferred from the ROM's polling loops |
@@ -200,7 +210,7 @@ layout.
 | bench | checks |
 |---|---|
 | `tb/periph/tb_pic.sv` | the boot ROM's 8259 set-up, IMR readback, the two-pulse acknowledge (vector n on AD1-AD8, AD0 = 0), specific EOI, priority with IR5 lowest, edge triggering |
-| `tb/periph/tb_pit.sv` | the ROM's counter set-up, the latch test at instruction timing, one count per `ce_pit`, OUT0/OUT1/OUT2 periods |
+| `tb/periph/tb_pit.sv` | the ROM's counter set-up, the latch test at instruction timing, one count per `ce_pit`, OUT0/OUT1/OUT2 periods, a control word restarting a half-written count and a half-read latch |
 | `tb/periph/tb_ppi.sv` | mode 0xA6, bit set/reset, port A readback, port B "printer not ready", PC3 on IR6, PC5 strobe |
 | `tb/periph/tb_i8251.sv` | the 8251A data sheet and the ROM's set-up: frames on TxD (stop bit lengths), loopback x1/x16/x64, 5-bit characters, parity, framing, overrun, break detect, CTS gating, SBRK |
 | `tb/periph/tb_rs232.sv` | U131 with the 8253 as in the core: the ROM's 9600 8N1 set-up, bytes out on `ser_txd` and in from `ser_rxd`; then OLITERM's 4800 8N2 interrupt-driven transmitter through IR5 with specific EOI |
