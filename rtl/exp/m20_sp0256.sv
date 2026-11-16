@@ -234,7 +234,9 @@ module m20_sp0256 #(
   logic signed [15:0] acc;
   logic [3:0]         k;               // multiply-add step, 0..11
   logic signed [9:0]  coef_q;
-  (* multstyle = "logic" *) logic signed [25:0] prod;
+  /* verilator lint_off UNUSEDSIGNAL */
+  (* multstyle = "logic" *) logic signed [25:0] prod;   // sign and low bits dropped by the slice
+  /* verilator lint_on UNUSEDSIGNAL */
 
   wire [15:0] dfi   = df_idx({opcode, df_mode});
   wire [15:0] cr    = datafmt(idx);
