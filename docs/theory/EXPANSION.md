@@ -161,8 +161,9 @@ DE10-Nano while every bench passed.
 ## 8. Timing and resources
 
 Byte-rate logic; one KF8259 per card and two 8251s plus a KF8253 on the
-twin card. The sound card is one JT49 on the 2 MHz enable. twin card. The SP0256 takes about 50 clocks per sample of the 4800
-available (a few hundred when the sequencer decodes), one M10K and one DSP.
+twin card. The sound card is one JT49 on the 2 MHz enable. The SP0256
+takes about 50 clocks per sample of the 4800 available (a few hundred
+when the sequencer decodes) and one M10K; its multiply is built in logic.
 
 ## 9. Inferred and assumed
 
