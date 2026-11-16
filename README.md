@@ -174,6 +174,8 @@ Tested on a DE10-Nano:
 - APB card: MS-DOS 2.0 boots, formats and copies floppies, runs with a hard disk mounted; Tab+Esc returns to the Z8001.
 - RS-232 both ways in OLITERM (4800 8N2); TWINTEST at 9600 on the mainboard port and twin card ports A and B.
 - US and German keyboards.
+- Boot ROM menu: ROM 1.0 and 2.0f from `boot1.rom` and `boot0.rom`.
+- Sound card (AY tone) and speech card (Scott Baker's lbforth `say.f` demo).
 
 Known issues:
 
