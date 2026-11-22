@@ -2,7 +2,8 @@
 
 RTL: `rtl/video/m20_video.sv` (CRTC, planes, fetch), `m20_vplane.sv` (one
 plane BRAM), `m20_vid_out.sv` (shifters, palette, pixel register). The
-MC6845 is the vendored C900 netlist (`rtl/vendor/c900/mc6845/`).
+MC6845 is the C900 netlist (`mc6845_synth.v`), with power-up values on its
+unreset registers for a repeatable simulation.
 
 ## 1. The hardware
 
