@@ -59,9 +59,10 @@ module m20_video (
 );
 
     // ---------------------------------------------------------------- clocks
-    // Dot clock divider (U109) and dot counter, free running.
-    logic [1:0] div4_q;
-    logic [3:0] dot_q;
+    // Dot clock divider (U109) and dot counter, free running from power-up
+    // (0 on the FPGA, set here for simulation).
+    logic [1:0] div4_q = 2'd0;
+    logic [3:0] dot_q  = 4'd0;
     always_ff @(posedge clk) div4_q <= div4_q + 2'd1;
     always_ff @(posedge clk) if (ce_pix) dot_q <= dot_q + 4'd1;
 

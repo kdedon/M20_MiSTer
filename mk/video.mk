@@ -6,7 +6,7 @@
 
 VIDEO_GOAL := $(.DEFAULT_GOAL)
 
-VIDEO_SRCS := $(ROOT)/rtl/vendor/c900/mc6845/mc6845_synth.v \
+VIDEO_SRCS := $(ROOT)/rtl/video/mc6845_synth.v \
   $(ROOT)/rtl/video/m20_vplane.sv $(ROOT)/rtl/video/m20_vid_out.sv \
   $(ROOT)/rtl/video/m20_video.sv
 

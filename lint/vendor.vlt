@@ -8,3 +8,6 @@ lint_off -file "obj_dir/ghdl/*"
 // Simulation copy of the vendored SDRAM controller.
 lint_off -file "*/obj_dir/sdram/*"
 lint_off -file "obj_dir/sdram/*"
+// Modified copy of the vendored MC6845 netlist.
+lint_off -file "*/rtl/video/mc6845_synth.v"
+lint_off -file "rtl/video/mc6845_synth.v"
