@@ -5,7 +5,9 @@
 // (else the return address was one byte too far); INTR is not latched while
 // an interrupt instruction or sequence runs (else its early RNI let the
 // handler's first instruction take a second interrupt); a REP prefix whose SC
-// meets the previous instruction's RNI is kept (it was dropped).
+// meets the previous instruction's RNI is kept (it was dropped); CMC
+// complements the carry the previous instruction's last uop writes in the same
+// cycle (it complemented the old carry).
 //
 // z8086 - a 8086 core driven by the original microcode.
 // nand2mario, December 2025
@@ -822,6 +824,14 @@ end
 
 //----------------------------------------------------------------- Internal FFs
 
+// Carry the EU writes this cycle: a CMC at SC can meet the previous instruction's last uop.
+wire cf_eu = ~(ROME & ~stall) ? F[0] :
+             ((ALUOPC == ALU_LRCY || ALUOPC == ALU_RRCY) && uc_s == LOC_SIGMA) ? F2[0] :
+             SCOF ? 1'b1 :
+             (CCOF | RCY) ? 1'b0 :
+             (s_bus_rdy && uc_d == LOC_F) ? s_bus[0] :
+             uc_f ? F2[0] : F[0];
+
 // Flag updates
 always @(posedge clk) if (ce) begin
     if (ROME & ~stall) begin
@@ -852,7 +862,7 @@ always @(posedge clk) if (ce) begin
     end
     if (SC & g_1bl) begin  // 1-byte logic instructions
         case (IR[3:0])
-        4'h5: F[0] <= ~F[0];  // CMC
+        4'h5: F[0] <= ~cf_eu;  // CMC
         4'h8: F[0] <= 1'b0;   // CLC
         4'h9: F[0] <= 1'b1;   // STC
         4'hA: F[9] <= 1'b0;   // CLI

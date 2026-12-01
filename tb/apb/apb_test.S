@@ -68,6 +68,13 @@ scan:
 	shr	cx, 1
 	rep	movsw
 	mov	[0x20E], cx
+	# CMC whose SC meets the CMP's flag update
+	mov	al, 3
+	mul	al
+	cmp	al, 0x5B
+	cmc
+	sbb	ax, ax
+	mov	[0x216], ax
 	# interrupts: NVI at vector FF, 8259 IR4 at vector 8
 	mov	word ptr [0x3FC], offset nvi_h
 	mov	word ptr [0x3FE], 0xFC00
