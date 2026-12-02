@@ -128,7 +128,7 @@ Why this shape:
   is stable before /DS falls, a CPU clock later.
 - **Reads are captured, not muxed into the CPU.** `ad_d` picks the source
   by the latched cycle type and `ad_q` presents it to `ad_in` one clock
-  later; the CPU samples at its T3 rise, so the extra clock is free.
+  later; the CPU samples at its T3 fall, so the extra clock is free.
   While a DRAM read is in flight `ad_q` holds its old value and the CPU
   clock is held instead.
 

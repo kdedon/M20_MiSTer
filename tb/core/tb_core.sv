@@ -350,7 +350,8 @@ module tb_core;
     if (p_as && !as_n) begin
       c_addr = ad; c_sn = sn; c_st = st; c_rw = rw;
     end
-    // read data as the CPU takes it
+    // read data at the T3 rise; ad_q holds through T3, so it equals the word
+    // the CPU takes at the T3 fall
     if (dut.u_mb.cpu_clk_rise && dut.u_mb.u58.bus_done && c_rw) begin
       logic [15:0] got;
       got = dut.u_mb.ad_q;
