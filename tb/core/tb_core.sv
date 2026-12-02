@@ -22,7 +22,7 @@
 //   +pick=<n> (boot slot picked; the other when it is empty)
 //   +romcheck (check the reset vector and the first 8 IF1 opcodes against
 //   the slot expected, then end)  +img=<file> +out=<dir> +maxclk=<n> +cfg=<n> +za=<n> +spare1=<n>
-//   +hd=<file> (hard disk 0 image)
+//   +hd=<file> (hard disk 0 image)  +imgb=<file> (drive 1 image)
 //   +ext=<file> (extension ROM, up to 48 KB)  +ieee +twin +sound (cards fitted; +sound logs PSG writes)
 //   +bootkey=<c> (key pressed when the ROM first reads the keyboard data port)
 //   +stoppc=<hex> (end the run, passing, at the first IF1 of <seg>offset, e.g. 74010)
@@ -168,9 +168,10 @@ module tb_core;
       $display("tb_core: PSG R%0d = %02h (clk %0d)", dut.u_sound.addr_q, dut.io_wdata[7:0], clk_n);
 
   // ---- run state ----
-  string  img_file, out_dir, keys, keys_file, hd_file;
-  int     img_sz = 0, hd_sz = 0;
+  string  img_file, out_dir, keys, keys_file, hd_file, imgb_file;
+  int     img_sz = 0, hd_sz = 0, imgb_sz = 0;
   logic [7:0] img [IMG_MX];
+  logic [7:0] imgb [IMG_MX];
   logic [7:0] hd_img [HD_MX];
   longint clk_n = 0, maxclk = 64'd1_500_000_000;
   longint last_disk = 0;
@@ -195,7 +196,7 @@ module tb_core;
     return real'(clk_n) / 48000.0;
   endfunction
 
-  // ---- hps_io block server (slot 0 = drive 0 image, slot 2 = +hd image) ----
+  // ---- hps_io block server (slot 0 = drive 0 image, 1 = +imgb, 2 = +hd) ----
   int hps_reads = 0, hps_writes = 0;
   initial begin : server
     forever begin
@@ -211,6 +212,7 @@ module tb_core;
             h_buff_addr <= 14'(i);
             if (!w) begin
               h_buff_dout <= (s == 0 && base + i < img_sz) ? img[base + i] :
+                             (s == 1 && base + i < imgb_sz) ? imgb[base + i] :
                              (s == 2 && base + i < hd_sz) ? hd_img[base + i] : 8'h00;
               h_buff_wr <= 1'b1;
               @(posedge clk);
@@ -222,6 +224,10 @@ module tb_core;
               if (s == 0 && base + i < img_sz && img[base + i] != h_buff_din) begin
                 img[base + i] = h_buff_din;
                 void'(img_wr(img_file, base + i, h_buff_din));
+              end
+              if (s == 1 && base + i < imgb_sz && imgb[base + i] != h_buff_din) begin
+                imgb[base + i] = h_buff_din;
+                void'(img_wr(imgb_file, base + i, h_buff_din));
               end
               if (s == 2 && base + i < hd_sz && hd_img[base + i] != h_buff_din) begin
                 hd_img[base + i] = h_buff_din;
@@ -930,6 +936,19 @@ module tb_core;
     img_mounted[0] <= 1'b1;
     repeat (8) @(posedge clk);
     img_mounted[0] <= 1'b0;
+    if ($value$plusargs("imgb=%s", imgb_file)) begin
+      fd = $fopen(imgb_file, "rb");
+      if (fd == 0) $fatal(1, "cannot open %s", imgb_file);
+      imgb_sz = $fread(imgb, fd);
+      $fclose(fd);
+      if (imgb_sz != 286720 && imgb_sz != 368640) $fatal(1, "%s: %0d bytes, expected 286720 or 368640", imgb_file, imgb_sz);
+      $display("tb_core: drive 1 %s (%0d B)", imgb_file, imgb_sz);
+      repeat (8) @(posedge clk);
+      img_size <= 64'(imgb_sz);
+      img_mounted[1] <= 1'b1;
+      repeat (8) @(posedge clk);
+      img_mounted[1] <= 1'b0;
+    end
     if ($value$plusargs("hd=%s", hd_file)) begin
       fd = $fopen(hd_file, "rb");
       if (fd == 0) $fatal(1, "cannot open %s", hd_file);

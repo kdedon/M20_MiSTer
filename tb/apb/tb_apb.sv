@@ -8,7 +8,8 @@
 //  3. The 8086 test program: byte lanes, page translation, I/O window, NVI
 //     and VI acknowledge cycles with their vectors, odd-stack pushes, and the
 //     return address of an interrupt taken inside a counting loop; a VI raised
-//     during the NVI entry waits for its IRET; REP MOVSW at an odd address.
+//     during the NVI entry waits for its IRET; REP MOVSW at an odd address;
+//     CMC right after CMP.
 // The model's CPU clock rises at random 12-19 clock spacing; /BUSACK
 // follows /BUSREQ after two rises.
 `default_nettype none
@@ -280,6 +281,7 @@ module tb_apb;
     if (z0(16'h20A) != 16'h0000) fail("push/pop loop count wrong");
     if (z0(16'h20E) != 16'h0000 || z0(16'h226) != z0(16'h106))
       fail($sformatf("REP MOVSW at an odd address: CX %04h", z0(16'h20E)));
+    if (z0(16'h216) != 16'h0000) fail("CMC after CMP kept the carry");
     if (z0(16'h20C) != 16'h7FF9) fail($sformatf("VI taken inside the NVI entry: SP %04h", z0(16'h20C)));
     if (n_nviack != 1 || n_viack != 1) fail($sformatf("acks: NVI %0d VI %0d", n_nviack, n_viack));
     begin
