@@ -79,11 +79,11 @@ module z8000_sequencer
   output logic [15:0] fcw_d,
   output logic        pc_we,
   output logic [22:0] pc_d,
+  output logic        pc_seg_ld,   // pc_d takes the PC segment word (rdata bit 15 kept)
   output logic        halted,
 
   // decoder: fed the words as of the next edge, its result registered
   output logic [15:0] dec_w0,
-  output logic [3:0]  dec_w1_lo,
   input  logic        dec_valid,
   input  logic [4:0]  dec_exec,
   input  logic        dec_blk,      // a block or translate class
@@ -162,6 +162,7 @@ module z8000_sequencer
   output logic [3:0]  bus_len,
   output logic        bus_unit,     // the internal operation is ended by the serial unit
   output logic [2:0]  bus_tail,
+  output logic        bus_pc,       // the request is at the PC
   input  logic        bus_cyc_end,
   input  logic        bus_cyc_end3,
   input  logic        bus_done,
@@ -361,6 +362,8 @@ module z8000_sequencer
     next = NEXT_NONE;
     unique case (state_q)
       SEQ_PSA_REQ: next = NEXT_PSA;
+      // The first IF1 is asked for during the last read, for its early SN.
+      SEQ_PSA_WAIT: if (word_q == PSA_PC_OFF) next = NEXT_IF1;
       SEQ_FETCH:   next = NEXT_IF1;
       SEQ_PROG: begin
         if (rf_go || stop_go_q)     next = NEXT_REFRESH;
@@ -419,6 +422,7 @@ module z8000_sequencer
   end
 
   assign bus_mem    = next == NEXT_MEM;
+  assign bus_pc     = next == NEXT_IF1 || next == NEXT_AF || next == NEXT_FETCH;
   assign bus_nodata = next == NEXT_AF;
   assign bus_write = bus_mem && (nxt.kind == MC_W || ((nxt.kind == MC_IO || nxt.kind == MC_EPU) && io_write));
 
@@ -491,8 +495,10 @@ module z8000_sequencer
     fcw_d  = bus_rdata;
     pc_we  = 1'b0;
     pc_d   = pc;
+    pc_seg_ld = 1'b0;
     if (state_q == SEQ_PSA_WAIT && bus_done && word_q == PSA_PC_SEG) begin
       pc_we = 1'b1;
+      pc_seg_ld = 1'b1;
       pc_d  = {bus_rdata[14:8], 16'h0000};
     end else if (psa_last) begin
       pc_we = 1'b1;
@@ -554,6 +560,8 @@ module z8000_sequencer
 
   // Address words: nonsegmented, the address in the PC's segment; segmented,
   // the segment word (with a short offset in its low byte), then a long offset.
+  // Nonsegmented, the segment follows the PC before the word too, so the
+  // SN sent out ahead of its read is right.
   always_comb begin
     ea_d = ea_q;
     if (word_addr) begin
@@ -562,6 +570,8 @@ module z8000_sequencer
         MC_COL_SL: ea_d = {ea_q[22:16], bus_rdata};
         default:   ea_d = {SEGMENTED ? pc[22:16] : 7'd0, bus_rdata};
       endcase
+    end else if (col_q == MC_COL_NS) begin
+      ea_d[22:16] = SEGMENTED ? pc[22:16] : 7'd0;
     end
   end
 
@@ -631,11 +641,13 @@ module z8000_sequencer
   // Interrupt samples. An entry samples at its end, so a request its new
   // FCW enables follows at once; none in an instruction that traps after
   // its IF1.
-  // A block element ends here (its repeated part's last cycle).
+  // A block element ends here (its repeated part's last cycle). A single
+  // form has no repeated part.
   logic smp_ok, elem_end;
   assign smp_ok   = !trap_q;
   assign elem_end = prog_on && dec_valid && dec_blk && (bus_done || i2_q) &&
-                    rep_end && link_q.next_more <= pos_q;
+                    rep_end && link_q.next_more <= pos_q &&
+                    link_q.next_more != link_q.next_done;
   assign smp_iop  = prog_on && i2_q;
   assign smp_end  = smp_ok && ((cyc_on && bus_done && (at_last_d || abt_q)) || (smp_iop && at_last));
   assign smp_elem = smp_ok && elem_end && more;
@@ -751,7 +763,6 @@ module z8000_sequencer
   end
 
   assign dec_w0    = ir0_d;
-  assign dec_w1_lo = ir1_d[3:0];
   assign ir_w0     = ir0_q;
   assign ir_w1     = ir1_q;
   assign ir_w2     = ir2_q;
