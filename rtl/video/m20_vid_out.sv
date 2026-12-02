@@ -105,7 +105,9 @@ module m20_vid_out (
         lvl = on ? LVL_ON : (brt ? LVL_BRT : LVL_OFF);
     endfunction
 
-    // The 74S163 pixel register and the matching sync/blank register.
+    // The 74S163 pixel register and the matching sync/blank register.  Syncs
+    // and blanks power up at 0 on the FPGA; set here for simulation.
+    initial {hs_q, vs_q, hb_q, vb_q, hsync, vsync, hblank, vblank} = 8'h00;
     always_ff @(posedge clk) begin
         if (ce_pix) begin
             r <= de_q ? lvl(c_r, c_i) : LVL_OFF;
