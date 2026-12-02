@@ -45,12 +45,8 @@ assign USER_OUT  = 7'h7F;
 //   17      AY-3-8910 sound card
 //   18      SP0256 speech card
 //   122:121 aspect ratio
+//   124:123 scale
 //////////////////////////////////////////////////////////////////
-
-wire [1:0] ar = status[122:121];
-
-assign VIDEO_ARX = (!ar) ? 12'd4 : (ar - 1'd1);
-assign VIDEO_ARY = (!ar) ? 12'd3 : 12'd0;
 
 `include "build_id.v"
 localparam CONF_STR = {
@@ -75,13 +71,14 @@ localparam CONF_STR = {
 	"O[18],Speech card,Off,On;",
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"O[124:123],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
 	"-;",
 	"F1,ROMBIN,Load Firmware;",
 	"F2,ROMBIN,Load extension ROM;",
 	"F3,ROM,Load APB ROM;",
 	"F4,ROM,Load SP0256-AL2 ROM;",
 	"R[0],Reset;",
-	"v,8;",
+	"v,9;",
 	"V,v",`BUILD_DATE
 };
 
@@ -423,6 +420,8 @@ assign AUDIO_MIX = 0;
 // 18.3-18.75 kHz lines take the scandoubler.
 assign CLK_VIDEO = clk_sys;
 
+wire vga_de;
+
 video_mixer #(.LINE_LENGTH(660), .HALF_DEPTH(0), .GAMMA(0)) video_mixer
 (
 	.CLK_VIDEO(CLK_VIDEO),
@@ -436,7 +435,27 @@ video_mixer #(.LINE_LENGTH(660), .HALF_DEPTH(0), .GAMMA(0)) video_mixer
 	.HDMI_FREEZE(HDMI_FREEZE),
 	.freeze_sync(),
 	.VGA_R(VGA_R), .VGA_G(VGA_G), .VGA_B(VGA_B),
-	.VGA_VS(VGA_VS), .VGA_HS(VGA_HS), .VGA_DE(VGA_DE)
+	.VGA_VS(VGA_VS), .VGA_HS(VGA_HS), .VGA_DE(vga_de)
+);
+
+wire [1:0] ar = status[122:121];
+
+video_freak video_freak
+(
+	.CLK_VIDEO(CLK_VIDEO),
+	.CE_PIXEL(CE_PIXEL),
+	.VGA_VS(VGA_VS),
+	.HDMI_WIDTH(HDMI_WIDTH),
+	.HDMI_HEIGHT(HDMI_HEIGHT),
+	.VGA_DE(VGA_DE),
+	.VIDEO_ARX(VIDEO_ARX),
+	.VIDEO_ARY(VIDEO_ARY),
+	.VGA_DE_IN(vga_de),
+	.ARX((!ar) ? 12'd4 : (ar - 1'd1)),
+	.ARY((!ar) ? 12'd3 : 12'd0),
+	.CROP_SIZE(12'd0),
+	.CROP_OFF(5'd0),
+	.SCALE({1'b0, status[124:123]})
 );
 
 ///////////////////////   LEDS   /////////////////////////////////
