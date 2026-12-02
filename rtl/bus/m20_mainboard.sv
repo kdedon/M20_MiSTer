@@ -45,7 +45,7 @@
 // Bus cycle timing (CPU clock rises e0.., falls f0..; master clocks between
 // rises >= 12):
 //   memory read   e0 /AS low, f0 /AS high, e1 /DS low (DRAM read requested),
-//                 e2 data taken, f2 /DS high
+//                 f2 data taken, then /DS high
 //   memory write  e0 /AS low, f0 /AS high, e1 data on AD, f1 /DS low (DRAM
 //                 write requested), f2 /DS high
 // U29 is held before e2 until a DRAM read word is in, and before any rise
