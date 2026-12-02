@@ -207,6 +207,7 @@ This core was developed with AI assistance (Claude, by Anthropic): writing and r
 ## Credits
 
 - Z8001 CPU: k8000.
+- Z8001 silicon traces: thanks to Salvatore Paxia (github.com/tpaxia), whose recordings of a physical Z8001 are the vectors k8000 is checked against.
 - 8086 CPU: z8086 by nand2mario (Apache 2.0), running the original Intel microcode.
 - Speech card: designed by Scott Baker (smbaker.com, github.com/sbelectronics/olivetti). SP0256 synthesis follows the SP0256 emulation by Joseph Zbiciak and Tim Lindner (MAME, BSD-3-Clause).
 - 8259, 8253, 8255: KF8259/KF8253/KF8255 by Kitune-san (MIT).
