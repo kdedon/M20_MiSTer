@@ -4,7 +4,7 @@ k8000 2728abae2a497bd0d95de84238d8d3b0e1bff1c3 rtl/k800x_cpu -> k8000/k800x_cpu/
 C900 33b204fb5348244871000025034babf4ea0715ef mc6845 netlist + VHDL -> c900/mc6845/; fd_pkg -> c900/fdc/
 #   Local patch: rtl/video/mc6845_synth.v (power-up values on the registers without a reset).
 SDRAM 227d4f418fd908a66712329400a6f619ca4fee77 rtl/mem/sdram.sv (github.com/MiSTer-devel/NeoGeo_MiSTer) -> sdram/
-Template_MiSTer e901a9fa6548f4eb024619357b89d48be94fd9f8 sys/ (via C900_MiSTer)
+Template_MiSTer d6324f239f43d3b357ddcd82326e10533e32af6e sys/ (github.com/MiSTer-devel/Template_MiSTer)
 # From C900_MiSTer's own tree (not vendored there): rtl/sdram/c900_sdram.sv, rtl/host/disk_stream.sv, rtl/common/c900_*.sv
 # Intel-family peripherals, MIT (LICENSE in each dir):
 KF8259 PCXT_MiSTer fa80b40 rtl/KFPC-XT/HDL/KF8259 (upstream github.com/kitune-san/KF8259 b432853) -> KF8259/
