@@ -176,7 +176,7 @@ Memory cycles always use **status 1100 (I-space)** (§1.4). Let n = 8086 A19–A
 | C5 | 8086 I/O window | 0x4000–0x4FFF only | Probably 0x4000–0x7FFF → bus 0x0000–0x3FFF. Ports with A14 = 0 are unknown. Firmware/DOS only use 0x4000–0x41CE, 0x4802–0x4866 and 0x7FFA | Low impact |
 | C6 | 8086 stop | HALT line; restart pulses reset | Run latch cleared ⇒ 8086 **held in RESET** while it does not own the bus (`RESE0` = 8086 RESET pin) | Same software-visible behaviour |
 | C7 | NVI to 8086 | Raw PIT level; Z8001 latch not cleared by the 8086 ack | 8086 INTA runs a Z NVI-ack cycle (0110), which clears the M20 NVI flip-flop | Implement the hardware way |
-| C8 | 8086 NMI pin | Not connected | `NMION` (inverse of the bus `*NMI` driver) goes to 8086 pin 17. Irrelevant, because the 8086 is reset as soon as its OUT 0x7FFA cycle ends | Tie 8086 NMI low |
+| C8 | 8086 NMI pin | Not connected | `NMION` (inverse of the bus `*NMI` driver) goes to 8086 pin 17. Irrelevant, because the 8086 is reset as soon as its OUT 0x7FFA cycle ends | Wired as on the board |
 | C9 | `MAME emulation_status`: "0x00000 – (RAM−0x4001)" | – | Off by one only; harmless | – |
 
 ### 2.4 Byte lanes [H]
@@ -235,7 +235,7 @@ Other NMI cases: R12 neither DEAD nor C01D → `nmi_halt` path (Z 0x7CA).
 | Second INTA, NVI pending | Bus cycle with status **0110**. Nobody drives D; pull-ups on AD (KR93 networks, S1) give **vector 0xFF**. The M20 NVI flip-flop clears | F `C8F9` installs the tick handler at vector 0xFF (`ds:03FC` = D3B8); the handler does no I/O ack (F `D3B8–D482`); M returns 0xFF |
 | Second INTA, VI | Bus cycle with status **0111**. M20 logic gives the 8259 its two /INTA pulses and forces D0 = 0, so the 8086 reads **2n** | P §6; M `acknowledge()<<1` |
 | EOI | Software, specific EOI to 8086 port 0x4140 (value 0xC8 = IR4) | F `D4A5`, `D570` |
-| 8086 NMI | Not used (see C8) | – |
+| 8086 NMI | NMION; never acted on (see C8) | – |
 
 ## 4. Help wanted (README text)
 
@@ -306,7 +306,7 @@ Everything in this table except the summary line is **unverified**: check the re
 | Byte writes | Byte on both halves of AD, Z A0 = NOT 8086 A0 |
 | I/O | All 8086 ports, A15/A14 dropped |
 | 74LS133 | Any I/O cycle (either master, read or write) with A13–A3 = 1: A2:A1 = 01 pulls /NMI while /DS is Low and clears the run latch at its end; 10 sets it |
-| Reset | 8086 in reset unless run latch and /BUSACK; also on machine reset and with the OSD option off (no /NMI, no /BUSREQ) |
+| Reset | 8086 in reset unless run latch and /BUSACK; also on machine reset and with the OSD option off or no complete image loaded (no /NMI, no /BUSREQ) |
 | INTA | First INTA on the card (latches NVI); second runs status 0110 (NVI, reads 0xFFFF) or 0111 (VI) |
 | CPU patch | z8086 popped the next opcode byte at the FC that takes a hardware interrupt, so IRET returned one byte too far (the APB ROM's 20 Hz tick handler then corrupted the POST). The patched copy leaves the byte in the queue. It also latched INTR at an early RNI inside the interrupt sequence (IF still set), so a VI arriving during the NVI entry interrupted the handler's first instruction ("Unexpected Interrupt"); INTR is no longer latched while INT/INTO/the interrupt sequence runs. A REP prefix whose decode met the previous instruction's last micro-instruction was dropped (seen as a one-word SYSINIT relocation); the set now wins |
 | Floppy | The FDC serves 163,840 / 184,320 / 327,680 / 368,640-byte images as PC 8/9 × 512, 40 cylinders, all MFM, 1:1 interleave |
