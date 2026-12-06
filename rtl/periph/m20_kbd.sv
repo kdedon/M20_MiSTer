@@ -64,7 +64,8 @@
 // Character keys then send the M20 key and shift state that give the
 // PC legend (US Shift+2 sends 28, "@"); CTRL and COMMAND apply to the
 // key carrying the unshifted legend.  \ is a character key; F1 stays S1.
-// UK has no pound sign or not-sign: Shift+3 gives #, Shift+` gives `.
+// The PCOS font draws ~ as an overline.  UK Shift+3 sends +1F, which
+// PCOS shows as a pound sign under SL 3; no not-sign, Shift+` gives `.
 //
 // The national layouts (1 German, 2 French, 5 Spanish, 6 Portuguese,
 // 7 Swedish/Finnish, 8 Danish, 11 Norwegian, 13 Swiss French, 14 Swiss
