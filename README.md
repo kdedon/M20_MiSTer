@@ -120,7 +120,7 @@ Set the twin card On, reset (the cards are fitted at reset), boot the disk with 
 | Load SP0256-AL2 ROM | Load the speech chip's ROM |
 | Reset | |
 
-Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v8.CFG`; delete it to return to the defaults.
+Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v9.CFG`; delete it to return to the defaults.
 
 ## Keyboard
 

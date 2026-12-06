@@ -2,8 +2,8 @@
 // TxC = RxC = 8253 OUT0 (jumpers R/S internal).  The TxRDY pin goes to
 // 8259 IR5 (JP4 in the RS-232 position).
 //
-// The UART goes to one port, picked by ser_sel (0 J7, 1 twin A, 2 twin B);
-// the others see an idle line.  Every port sees CTS and DSR asserted: the
+// The UART goes to one port, picked by ser_sel (0 or 3 J7, 1 twin A, 2 twin
+// B); the others see an idle line.  Every port sees CTS and DSR asserted: the
 // HPS UART's RTS/DTR are not a handshake the M20 software can rely on, and
 // the 8251 holds its transmitter while CTS is inactive.  A twin channel
 // picked with the card out leaves the UART idle.
@@ -41,7 +41,7 @@ module m20_rs232 (
 );
 
   logic [2:0] on_uart;
-  assign on_uart = {ser_sel == 2'd2, ser_sel == 2'd1, ser_sel == 2'd0};
+  assign on_uart = {ser_sel == 2'd2, ser_sel == 2'd1, ser_sel[0] == ser_sel[1]};
 
   logic mb_txd, mb_rts_n, mb_dtr_n;
   logic ser_txempty, ser_syndet;

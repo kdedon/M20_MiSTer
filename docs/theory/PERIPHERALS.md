@@ -61,10 +61,12 @@ or masked), where the original kept INT High and later answered with the
 default IR7. The ROM polls away the keyboard's IR4 with VI disabled; a
 later `ei vi` must not take vector 7.
 
-It also returns the acknowledge sequence to idle on ICW1. A card's slave
-sees every two-pulse acknowledge of the master; before ICW4 it is in
-MCS-80 mode, waits for a third pulse, and without the reset stays
-mid-sequence after set-up: IRR frozen, polls ignored.
+It also returns the acknowledge sequence to idle on ICW1 and ICW4. A
+card's slave sees every two-pulse acknowledge of the master; between ICW1
+and ICW4 it is in MCS-80 mode and waits for a third pulse, so without the
+reset it would leave set-up mid-sequence (IRR frozen, polls ignored) or
+one pulse out of phase with the master. ICW1 with IC4 = 0 clears the
+ICW4 functions (8086 mode, AEOI, buffered, SFNM), as the data sheet says.
 
 ## 3. 8253 PIT (`m20_pit`)
 
@@ -116,7 +118,9 @@ Command: TxEN, DTR, RxE, SBRK, ER, RTS, IR, EH. The ROM's reset sequence
 0, 0, 0, 0x40 lands in the mode state from either starting point because
 command bit 6 returns to it; status after reset and command 0x37 is 0x05
 | DSR. BRKDET sets after two all-zero characters with framing errors and
-clears when RxD is High at a sample. The TxRDY pin is `~tx_full & txen &
+clears when RxD is High at a sample. OE sets when a character completes
+while the previous one is unread; a data read in the same clock counts as
+read. The TxRDY pin is `~tx_full & txen &
 ~cts_n`; the status bit is `~tx_full` alone, as on the chip.
 
 ## 6. RS-232 (`m20_rs232`)
@@ -128,7 +132,8 @@ handler writes the next byte and sends a specific EOI; with nothing left
 it drops TxEN.
 
 Routing: `ser_sel` picks which port owns the MiSTer UART (0 mainboard,
-1 twin A, 2 twin B). The chosen port's RxD is `ser_rxd`; the others see
+1 twin A, 2 twin B; 3, reachable only from an old settings file, acts
+as 0). The chosen port's RxD is `ser_rxd`; the others see
 an idle High. `ser_txd`, `ser_rts_n`, `ser_dtr_n` come from the chosen
 port, or idle High when a twin channel is chosen with the card out. Every
 port sees `cts_n = dsr_n = 0`: the HPS UART's RTS/DTR are not a handshake
@@ -161,7 +166,9 @@ A model of the keyboard's 8048, talking to U22 only through `kbd_txd`
   only while the receiver is idle (`rx_q == RIdle`, which includes the
   second stop bit and a gap).
 - **Keys.** Each press of a mapped key queues one make code, no break
-  codes. Modifiers are not sent; they offset the code mod 256. Make codes
+  codes. While `osd_active` is High presses are ignored and the modifiers
+  clear (Main sends no events then, so a release in the OSD is lost); a
+  key still held when the OSD closes needs a re-press. Modifiers are not sent; they offset the code mod 256. Make codes
   are M20 key numbers: `row * 8 + column` for rows 0-5, `0xC0 + (row - 6)
   * 8 + column` for rows 6-8. The header of `m20_kbd.sv` tabulates every
   PS/2 scan code.
@@ -197,7 +204,7 @@ layout.
 | item | status |
 |---|---|
 | 8259 INT drop on withdrawn request (the changed KF file) | the ROM's keyboard poll needs it; the data sheet gives IR7 for a request withdrawn during the acknowledge; the original KF core also kept INT High, which the ROM's `ei vi` would then take |
-| 8259 acknowledge sequence reset on ICW1 (the changed KF file) | a slave set up after the master has acknowledged other requests; the data sheet lists what ICW1 resets but not the INTA pulse count |
+| 8259 acknowledge sequence reset on ICW1 and ICW4 (the changed KF file) | a slave set up after the master has acknowledged other requests; the data sheet lists what ICW1 resets but not the INTA pulse count |
 | 8255 constant inputs (printer not ready, RING/SIGDET inactive, /STB B Low) | chosen so the ROM's device checks pass without a printer |
 | CTS and DSR asserted everywhere | the MiSTer UART's modem lines are not forwarded |
 | Keyboard half-duplex rule and reply priority | the 8048 firmware is not available; inferred from the ROM's polling loops |
@@ -209,12 +216,12 @@ layout.
 
 | bench | checks |
 |---|---|
-| `tb/periph/tb_pic.sv` | the boot ROM's 8259 set-up, IMR readback, the two-pulse acknowledge (vector n on AD1-AD8, AD0 = 0), specific EOI, priority with IR5 lowest, edge triggering |
+| `tb/periph/tb_pic.sv` | the boot ROM's 8259 set-up, IMR readback, the two-pulse acknowledge (vector n on AD1-AD8, AD0 = 0), specific EOI, priority with IR5 lowest, edge triggering; a slave that sees a master acknowledge between ICW1 and ICW4 answers its next acknowledge in phase |
 | `tb/periph/tb_pit.sv` | the ROM's counter set-up, the latch test at instruction timing, one count per `ce_pit`, OUT0/OUT1/OUT2 periods, a control word restarting a half-written count and a half-read latch |
 | `tb/periph/tb_ppi.sv` | mode 0xA6, bit set/reset, port A readback, port B "printer not ready", PC3 on IR6, PC5 strobe |
-| `tb/periph/tb_i8251.sv` | the 8251A data sheet and the ROM's set-up: frames on TxD (stop bit lengths), loopback x1/x16/x64, 5-bit characters, parity, framing, overrun, break detect, CTS gating, SBRK |
-| `tb/periph/tb_rs232.sv` | U131 with the 8253 as in the core: the ROM's 9600 8N1 set-up, bytes out on `ser_txd` and in from `ser_rxd`; then OLITERM's 4800 8N2 interrupt-driven transmitter through IR5 with specific EOI |
-| `tb/periph/tb_kbd.sv` | `m20_kbd`: frames, the three commands, make codes with modifier offsets, replies before keys, no transmission while a host byte arrives, FIFO overflow, the US/UK legend maps and the German positional map |
+| `tb/periph/tb_i8251.sv` | the 8251A data sheet and the ROM's set-up: frames on TxD (stop bit lengths), loopback x1/x16/x64, 5-bit characters, parity, framing, overrun (none when the old character is read in the clock the next completes), break detect, CTS gating, SBRK |
+| `tb/periph/tb_rs232.sv` | U131 with the 8253 as in the core: the ROM's 9600 8N1 set-up, bytes out on `ser_txd` and in from `ser_rxd` (also with `ser_sel` 3); then OLITERM's 4800 8N2 interrupt-driven transmitter through IR5 with specific EOI |
+| `tb/periph/tb_kbd.sv` | `m20_kbd`: frames, the three commands, make codes with modifier offsets, replies before keys, no transmission while a host byte arrives, FIFO overflow, the US/UK legend maps and the German positional map, no stale event after reset, no Shift left held by a release inside the OSD |
 | `tb/periph/tb_kbd_loop.sv` | the keyboard path end to end: 8253 channel 1 clocking U22, 0x03 reply polled as the ROM does, the bell, 0x80 by interrupt through IR4 and the acknowledge identifier 0xFE08 |
 
 All run with `make tb-periph`; expected values come from the data sheets

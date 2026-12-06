@@ -188,6 +188,14 @@ module tb_rs232;
     check("twin A without card: ser_txd idle", ser_txd, 1);
     check("twin lines: CTS/DSR asserted", {tw_cts_n, tw_dsr_n}, 4'b0000);
 
+    // stale ser_sel 3 behaves as 0: host -> J7
+    ser_sel = 2'd3;
+    host_tx(8'hA5);
+    clocks(100);
+    check("ser_sel 3: RxRDY after host frame", ser_rxrdy, 1);
+    io_read8(DAT, rx);
+    check("ser_sel 3: M20 read host byte", rx, 8'hA5);
+
     // ---- OLITERM at 4800 8N2, interrupt-driven
     ser_sel = 2'd0;
     // ROM 8259 set-up, then the driver's EOIs for IR5 and IR3

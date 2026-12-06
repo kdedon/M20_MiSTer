@@ -14,6 +14,9 @@
 // Modifiers are not sent; they offset the make code, mod 256: COMMAND
 // alone +0x90, CTRL alone +0x60, SHIFT(s) alone +0x30, any other mix +0.
 // A press while the FIFO is full is dropped and sets kbd_overflow.
+// While the OSD is open presses are ignored and modifiers clear: Main
+// sends no events then, so a release there would be lost.  A key still
+// held when the OSD closes needs a re-press.
 //
 // Make codes are M20 key numbers: row*8 + column for rows 0-5,
 // 0xC0 + (row-6)*8 + column for rows 6-8.  Letters, digits, W, Z, M and
@@ -95,6 +98,7 @@ module m20_kbd #(
   input  logic        clk,
   input  logic        rst_n,
   input  logic [10:0] ps2_key,
+  input  logic        osd_active,
   input  logic [3:0]  kbd_layout,     // national code jumpers P14-P17 (the SL number)
   input  logic        kbd_txd,        // from the keyboard 8251 TxD
   output logic        kbd_rxd,        // to the keyboard 8251 RxD
@@ -215,12 +219,11 @@ module m20_kbd #(
   logic [4:0] mod_q;                      // {LShift, RShift, RCtrl, LCtrl, Command}
 
   wire       ev    = ps2_key[10] != tog_q;
-  wire       press = ps2_key[9];
+  wire       press = ps2_key[9] & ~osd_active;
   wire [8:0] key   = ps2_key[8:0];
 
   always_ff @(posedge clk) begin
-    if (!rst_n) tog_q <= 1'b0;
-    else        tog_q <= ps2_key[10];
+    tog_q <= ps2_key[10];             // also in reset: no stale event
   end
 
   logic [4:0] mod_hit;
@@ -237,8 +240,8 @@ module m20_kbd #(
   end
 
   always_ff @(posedge clk) begin
-    if (!rst_n)  mod_q <= 5'b00000;
-    else if (ev) mod_q <= press ? (mod_q | mod_hit) : (mod_q & ~mod_hit);
+    if (!rst_n || osd_active) mod_q <= 5'b00000;
+    else if (ev)              mod_q <= press ? (mod_q | mod_hit) : (mod_q & ~mod_hit);
   end
 
   // 0x01 COMMAND, 0x02 CTRL, 0x04 RSHIFT, 0x08 LSHIFT

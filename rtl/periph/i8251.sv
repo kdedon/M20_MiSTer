@@ -328,7 +328,7 @@ module i8251 (
       fe_q <= 1'b0;
     end else if (rx_done) begin
       pe_q <= pe_q | (pen & rx_perr_q);
-      oe_q <= oe_q | rxrdy_q;
+      oe_q <= oe_q | (rxrdy_q & ~dat_rd);   // old char read in this clock: no overrun
       fe_q <= fe_q | ~rxd;
     end
   end
