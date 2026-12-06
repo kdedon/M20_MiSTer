@@ -18,7 +18,9 @@
 // follow from the image size.  Sector LBA = (cyl * 6 + head) * 33 + sector,
 // so each 512 B image block holds two sectors.  A sector write reads its
 // block, replaces its half and writes the block back.  Format zero-fills
-// the track's 33 sectors.  Seeks are instant.
+// the track's 33 sectors.  Seeks are instant.  Write and Format take drive
+// and address from the task file when the host has filled the sector
+// buffer, as the WD1000 seeks and searches only then.
 `default_nettype none
 module m20_hdc (
   input  logic             clk,
@@ -111,11 +113,12 @@ module m20_hdc (
   assign trk_ok = sdh_q[6:5] == 2'b00 && head < HEADS && {6'd0, trk0} < nsec_q[drv];
   assign id_ok  = trk_ok && sec_q < SPT && {6'd0, lba} < nsec_q[drv];
 
-  // ---- sector buffer: one image block ----------------------------------------------------
-  logic [8:0] b_addr;
+  // ---- sector buffer: one image block, then the host's write sector ----------------------
+  // The image block is read whole; the written half is taken from 512-767.
+  logic [9:0] b_addr;
   logic [7:0] b_d, b_q;
   logic       b_we;
-  (* ramstyle = "M10K, no_rw_check" *) logic [7:0] sbuf [0:511];
+  (* ramstyle = "M10K, no_rw_check" *) logic [7:0] sbuf [0:767];
   always_ff @(posedge clk) begin
     if (b_we) sbuf[b_addr] <= b_d;
     b_q <= sbuf[b_addr];
@@ -155,7 +158,10 @@ module m20_hdc (
       d_wr[i]       = e_st == E_WR && jdrv_q == 1'(i);
       d_buff_din[i] = b_q;
     end
-    b_addr = (job_rd || job_wr) ? d_buff_addr : {half_q, ptr_q};
+    b_addr = {1'b0, half_q, ptr_q};
+    if (e_st == E_DATA) b_addr = {2'b10, ptr_q};
+    if (job_rd || job_wr) b_addr = {1'b0, d_buff_addr};
+    if (job_wr && op_q == OP_WRITE && d_buff_addr[8] == half_q) b_addr = {2'b10, d_buff_addr[7:0]};
     b_d    = wd_q;
     b_we   = 1'b0;
     if (e_st == E_RDX && d_buff_wr && d_ack[jdrv_q]) begin
@@ -197,21 +203,28 @@ module m20_hdc (
             if (ptr_q == 8'hFF) begin            // sector buffer full
               drq_q <= 1'b0;
               bsy_q <= 1'b1;
-              if (op_q == OP_WRITE ? !id_ok : !trk_ok) begin
+              jdrv_q <= drv;
+              half_q <= lba[0];
+              trk0_q <= trk0;
+              if (!rdy) begin
+                err_q <= ER_AC; err_st_q <= 1'b1; bsy_q <= 1'b0; intrq <= 1'b1;
+                e_st  <= E_IDLE;
+              end else if (op_q == OP_WRITE ? !id_ok : !trk_ok) begin
                 err_q <= ER_ID; err_st_q <= 1'b1; bsy_q <= 1'b0; intrq <= 1'b1;
                 e_st  <= E_IDLE;
-              end else if (ro_q[jdrv_q]) begin
+              end else if (ro_q[drv]) begin
                 err_q <= ER_AC; err_st_q <= 1'b1; bsy_q <= 1'b0; intrq <= 1'b1;
                 e_st  <= E_IDLE;
               end else if (op_q == OP_WRITE) begin
-                keep_q <= half_q ? 2'b01 : 2'b10;
+                blk_q  <= 17'(lba >> 1);
+                keep_q <= 2'b11;
                 zero_q <= 2'b00;
                 e_st   <= E_RD;
               end else begin                     // format: blocks of the track
-                blk_q     <= trk0_q[17:1];
-                blk_end_q <= 17'((trk0_q + SPT18 - 18'd1) >> 1);
-                keep_q    <= ~in_trk(trk0_q[17:1], trk0_q);
-                zero_q    <=  in_trk(trk0_q[17:1], trk0_q);
+                blk_q     <= trk0[17:1];
+                blk_end_q <= 17'((trk0 + SPT18 - 18'd1) >> 1);
+                keep_q    <= ~in_trk(trk0[17:1], trk0);
+                zero_q    <=  in_trk(trk0[17:1], trk0);
                 e_st      <= E_RD;
               end
             end
@@ -249,7 +262,6 @@ module m20_hdc (
                   e_st   <= E_RD;
                 end
                 OP_WRITE, OP_FORMAT: begin
-                  half_q <= (wd_q[7:4] == OP_WRITE) && lba[0];
                   drq_q  <= 1'b1;
                   e_st   <= E_DATA;
                 end

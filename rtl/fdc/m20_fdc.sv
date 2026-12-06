@@ -56,6 +56,14 @@
 // Image blocks are fetched on demand into an 8 KB track buffer (16 slots,
 // enough for a PC track).  Sector writes read-modify-write their block;
 // Write Track loads the whole track first and writes them back after the second index.
+//
+// Write protect is tested after the head load delay, before each sector's
+// ID search and before Write Track's first DRQ.  Force Interrupt during a
+// write keeps what was written: the sector's bytes so far (the rest stays
+// old), or the track so far.  That write-back runs with BUSY clear; a
+// command issued meanwhile starts after it.  A new medium in the drive of
+// a running type II/III command aborts it with NOT READY set until the
+// next command; nothing read from the old medium is written to the new.
 `default_nettype none
 module m20_fdc #(
   parameter int unsigned SLOT_T = 12500,    // ticks per sector slot (200 ms / 16)
@@ -273,7 +281,8 @@ module m20_fdc #(
       b_st <= B_IDLE; b_drv <= 1'b0; b_wr <= 1'b0; b_lba <= 32'd0; b_slot <= 4'd0;
     end else begin
       unique case (b_st)
-        B_IDLE: if (blk_go) begin
+        // a write not yet taken when its drive gets a new medium is dropped
+        B_IDLE: if (blk_go && !(blk_go_wr && d_mounted[blk_go_drv])) begin
           b_drv  <= blk_go_drv;
           b_wr   <= blk_go_wr;
           b_lba  <= blk_go_lba;
@@ -281,6 +290,7 @@ module m20_fdc #(
           b_st   <= B_REQ;
         end
         B_REQ:  if (d_ack[b_drv]) b_st <= B_XFER;
+                else if (b_wr && d_mounted[b_drv]) b_st <= B_IDLE;
         B_XFER: if (!d_ack[b_drv]) b_st <= B_IDLE;
         default: b_st <= B_IDLE;
       endcase
@@ -309,6 +319,10 @@ module m20_fdc #(
   logic [7:0]  trk_r, sec_r, dat_r, cmd_q;
   logic        busy_q, drq_q, intrq_q, intrq_imm, st_t1;
   logic        f_s4, f_crc, f_lost, f_wp;
+  logic        f_nr;                          // aborted by a medium change
+  logic        c_drv;                         // drive of the running command
+  logic        fl_q;                          // write-back after a force interrupt
+  seq_e        st_nx;                         // then: idle, or a command issued meanwhile
   logic        dir_in, hld;
   logic [3:0]  hld_n;
   logic [7:0]  step_n;
@@ -405,6 +419,8 @@ module m20_fdc #(
 
   logic [7:0] cmd_in;
   assign cmd_in = acc_d;
+  seq_e cmd_st;                                // first state of a new command
+  assign cmd_st = !cmd_in[7] ? S_T1 : !ready ? S_END : cmd_in[2] ? S_EDLY : S_PREP;
   logic [6:0] head_in, head_out;
   assign head_in  = (cyl == CYL_MAX) ? cyl : cyl + 7'd1;
   assign head_out = (cyl == 7'd0) ? cyl : cyl - 7'd1;
@@ -415,6 +431,7 @@ module m20_fdc #(
       trk_r <= 8'h00; sec_r <= 8'h00; dat_r <= 8'h00; cmd_q <= 8'h00;
       busy_q <= 1'b0; drq_q <= 1'b0; intrq_q <= 1'b0; intrq_imm <= 1'b0; st_t1 <= 1'b1;
       f_s4 <= 1'b0; f_crc <= 1'b0; f_lost <= 1'b0; f_wp <= 1'b0;
+      f_nr <= 1'b0; c_drv <= 1'b0; fl_q <= 1'b0; st_nx <= S_IDLE;
       dir_in <= 1'b1; hld <= 1'b0; hld_n <= 4'd0; step_n <= 8'd0; tmr <= 16'd0; idx_n <= 3'd0;
       fi_c <= 3'd0; rdy_q <= 1'b0; sso <= 1'b0; head <= '0;
       m_sec <= 5'd1; m_cyl <= 7'd0; m_side <= 1'b0; m_fm <= 1'b0; m_drv <= 1'b0; m_ex <= 1'b0;
@@ -439,6 +456,8 @@ module m20_fdc #(
       // ---- force-interrupt conditions ----------------------------------------------
       if ((fi_c[0] && ready && !rdy_q) || (fi_c[1] && !ready && rdy_q) || (fi_c[2] && idx_rise))
         intrq_q <= 1'b1;
+      // a medium change passes through not ready
+      if (|fi_c[1:0] && sel_ok && d_mounted[sel]) intrq_q <= 1'b1;
 
       // ---- head unload after 15 idle revolutions ----------------------------------
       if (st == S_IDLE && hld && idx_rise) begin
@@ -505,9 +524,13 @@ module m20_fdc #(
 
         // ---- type II / III ------------------------------------------------------------------
         S_EDLY: if (tmr == 16'd0) st <= S_PREP;
-        S_PREP: if (!blk_pend) begin
+        S_PREP: if (!blk_pend && (c_wr || c_wt) && wp_in) begin
+          f_wp <= 1'b1;                                   // tested after head load, per sector
+          st   <= S_END;
+        end else if (!blk_pend) begin
           idx_n  <= 3'd0;
           m_drv  <= sel;
+          c_drv  <= sel;
           m_cyl  <= cyl;
           m_side <= sso;
           m_ex   <= exists;
@@ -523,8 +546,9 @@ module m20_fdc #(
             blk_go_slot <= sel_pc ? sec_m1[3:0] : {1'b0, sec_m1[3:1]};
           end
           if (c_wt) begin
-            k  <= 4'd0;
-            st <= S_WT_LD;
+            drq_q <= 1'b1;                                // first format byte
+            k     <= 4'd0;
+            st    <= S_WT_LD;
           end
           if (cty == 4'hE) begin
             idx_n <= 3'd0;
@@ -629,7 +653,7 @@ module m20_fdc #(
             tmr   <= bt;
           end
         end
-        S_WRE: if (tmr == 16'd0) begin
+        S_WRE: if (tmr == 16'd0 || fl_q) begin
           if (m_ex) begin
             blk_go      <= 1'b1;
             blk_go_wr   <= 1'b1;
@@ -640,7 +664,10 @@ module m20_fdc #(
           st <= S_WRF;
         end
         S_WRF: if (!blk_pend) begin
-          if (cmd_q[4]) begin
+          if (fl_q) begin
+            fl_q <= 1'b0;
+            st   <= st_nx;
+          end else if (cmd_q[4]) begin
             sec_r <= sec_r + 8'd1;
             st    <= S_PREP;
           end else begin
@@ -741,7 +768,8 @@ module m20_fdc #(
         end
         S_WT_FL: if (!blk_pend) begin
           if (k == m_nblk || !m_ex) begin
-            st <= S_END;
+            fl_q <= 1'b0;
+            st   <= fl_q ? st_nx : S_END;
           end else begin
             blk_go      <= 1'b1;
             blk_go_wr   <= 1'b1;
@@ -767,6 +795,24 @@ module m20_fdc #(
         default: st <= S_IDLE;
       endcase
 
+      // ---- medium change on the command's drive ----------------------------------
+      // Nothing read from the old medium is written to the new one.
+      if (fl_q && d_mounted[m_drv]) begin
+        fl_q   <= 1'b0;
+        blk_go <= 1'b0;
+        st     <= st_nx;
+      end
+      if (busy_q && cmd_q[7] && d_mounted[c_drv]) begin
+        drq_q  <= 1'b0;
+        f_nr   <= 1'b1;
+        if (fl_q && !d_mounted[m_drv]) begin
+          st_nx <= S_END;
+        end else begin
+          blk_go <= 1'b0;
+          st     <= S_END;
+        end
+      end
+
       // ---- command register ---------------------------------------------------------
       if (ev_wr_cmd) begin
         intrq_q <= 1'b0;
@@ -776,9 +822,23 @@ module m20_fdc #(
           if (busy_q) begin
             busy_q <= 1'b0;
             drq_q  <= 1'b0;
-            st     <= S_IDLE;
+            if (fl_q) begin
+              st_nx <= S_IDLE;                            // drop the queued command
+            end else if (((st == S_WR && cnt != 11'd0) || st == S_WRE) && m_ex) begin
+              fl_q  <= 1'b1;                              // keep the bytes written so far
+              st_nx <= S_IDLE;
+              st    <= S_WRE;
+            end else if (st == S_WT && m_ex) begin
+              fl_q  <= 1'b1;                              // keep the part of the track written
+              st_nx <= S_IDLE;
+              k     <= 4'd0;
+              st    <= S_WT_FL;
+            end else begin
+              st <= S_IDLE;
+            end
           end else begin
             st_t1 <= 1'b1;
+            f_nr  <= 1'b0;
           end
         end else if (!busy_q) begin
           cmd_q  <= cmd_in;
@@ -786,8 +846,11 @@ module m20_fdc #(
           drq_q  <= 1'b0;
           fi_c   <= 3'd0;
           st_t1  <= !cmd_in[7];
-          f_s4 <= 1'b0; f_crc <= 1'b0; f_lost <= 1'b0; f_wp <= 1'b0;
+          f_s4 <= 1'b0; f_crc <= 1'b0; f_lost <= 1'b0; f_wp <= 1'b0; f_nr <= 1'b0;
           hld_n  <= 4'd0;
+          c_drv  <= sel;
+          // during a write-back the command starts when it is done
+          if (fl_q) st_nx <= cmd_st; else st <= cmd_st;
           if (!cmd_in[7]) begin                           // type I
             hld    <= cmd_in[3];
             step_n <= 8'd0;
@@ -796,20 +859,10 @@ module m20_fdc #(
               dat_r <= 8'h00;
             end
             if (cmd_in[6]) dir_in <= !cmd_in[5];
-            st <= S_T1;
           end else begin                                  // type II / III
             sso <= cmd_in[1];
             hld <= 1'b1;
             tmr <= T_SETTLE;
-            if (!ready) begin
-              st <= S_END;
-            end else if ((cmd_in[7:5] == 3'b101 || cmd_in[7:4] == 4'hF) && wp_in) begin
-              f_wp <= 1'b1;
-              st   <= S_END;
-            end else begin
-              if (cmd_in[7:4] == 4'hF) drq_q <= 1'b1;     // first format byte
-              st <= cmd_in[2] ? S_EDLY : S_PREP;
-            end
           end
         end
       end
@@ -819,8 +872,8 @@ module m20_fdc #(
   // ---- outputs ---------------------------------------------------------------------------
   logic [7:0] status;
   assign status = st_t1 ?
-    {!ready, wp_in, hld, f_s4, f_crc, tr00, ready && idx_lvl, busy_q} :
-    {!ready, f_wp, 1'b0, f_s4, f_crc, f_lost, drq_q, busy_q};
+    {!ready || f_nr, wp_in, hld, f_s4, f_crc, tr00, ready && idx_lvl, busy_q} :
+    {!ready || f_nr, f_wp, 1'b0, f_s4, f_crc, f_lost, drq_q, busy_q};
   always_comb begin
     unique case (io_addr)
       2'd0:    fdc_rdata = status;

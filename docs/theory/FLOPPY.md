@@ -93,16 +93,34 @@ Why this shape:
 ### Command register
 
 A write to register 0 (`ev_wr_cmd`) clears INTRQ. Type IV (0xDx) loads
-`fi_c` and `intrq_imm`; if busy it aborts the command to `S_IDLE`. Any
-other command while not busy loads `cmd_q`, sets BUSY, clears DRQ and
-the flags, then:
+`fi_c` and `intrq_imm`; if busy it clears BUSY and DRQ and ends the
+command. A write in progress keeps what the head has written, as on the
+chip, whose write gate simply drops: Write Sector's bytes so far go back
+to the image (the rest of the sector keeps its old data; the real
+sector would also fail its CRC), Write Track's buffer goes back whole
+(fields written so far are new, the rest old). That write-back
+(`S_WRE`/`S_WRF` or `S_WT_FL` with `fl_q`) runs with BUSY already clear;
+a command issued meanwhile is accepted at once and starts when it ends
+(`st_nx`). Any other command while not busy loads `cmd_q`, sets BUSY,
+clears DRQ and the flags, then:
 
 - Type I (bit 7 = 0): `hld = h`, `step_n = 0`; Restore presets track
   0xFF, data 0; Step In/Out set `dir_in`; go to `S_T1`.
 - Type II/III: `sso = cmd[1]` (U bit selects the side, no side compare),
-  head loaded, `tmr = 30 ms` settle. Not ready ends at once; Write
-  Sector / Write Track on a protected disk set `f_wp` and end; Write
-  Track raises DRQ for its first byte; `S_EDLY` (E bit) or `S_PREP`.
+  head loaded, `tmr = 30 ms` settle. Not ready ends at once; else
+  `S_EDLY` (E bit) or `S_PREP`. In `S_PREP`, after the head load delay
+  and before the ID search, Write Sector / Write Track on a protected
+  disk set `f_wp` and end (the data sheet's Type II and Write Track flow
+  charts; multi-sector writes test it again per sector); Write Track
+  then raises DRQ for its first byte.
+
+A new medium in the drive of a running type II/III command (`d_mounted`
+for `c_drv`) aborts it: INTRQ, NOT READY (`f_nr`) until the next
+command, as the drive's READY drops while a disk is changed. A block
+write not yet taken by `disk_stream` is cancelled, a write-back after
+Force Interrupt stops, and `disk_stream` drops a write it was taking
+during the mount, so nothing read from the old medium reaches the new
+image. With Force Interrupt I0 or I1 armed, the change raises INTRQ.
 
 ### Type I
 
@@ -174,9 +192,11 @@ defines. Read Track (0xEx) returns no data and ends at the second index.
 ### Status
 
 Type I status `{~ready, wp, hld, f_s4, f_crc, tr00, index, busy}`, type
-II/III `{~ready, f_wp, 0, f_s4, f_crc, f_lost, drq, busy}`. A status read
-clears INTRQ; a data read clears DRQ. `intrq = intrq_q | intrq_imm`
-(0xD8 holds it until the next command). Force Interrupt conditions
+II/III `{~ready, f_wp, 0, f_s4, f_crc, f_lost, drq, busy}`, bit 7 also
+set by `f_nr`. A status read clears INTRQ; a data read clears DRQ.
+`intrq = intrq_q | intrq_imm`; 0xD8 holds INTRQ through status reads and
+other commands until the next Force Interrupt clears `intrq_imm` (the
+data sheet's "requires reset"). Force Interrupt conditions
 `fi_c` (ready change, index) raise INTRQ while armed. The head unloads
 after 15 idle index pulses (`hld_n`).
 
@@ -234,6 +254,9 @@ timers. The module has no fit figures recorded.
 | Read Track unsupported | nothing in the software uses it |
 | gap filler FF (FM) / 4E (MFM) past a sector | from the format; the real chip would read whatever follows |
 | `CYL_MAX` = 83, `ncyl` at most 84 | 80-track drives with a few spare cylinders |
+| Write Track outside the image (cylinder >= `ncyl`, side 1 of a single-sided image) succeeds, data dropped | the chip never checks the track it formats; a real disk has the track, the image has no room for it |
+| Write Track lost data only at the index | data sheet text; its flow chart tests DRQ 3 byte times after it is raised |
+| medium change aborts with NOT READY | a real drive would write the rest of the command onto the new disk |
 
 The FDC header says the track buffer is 4 KB with 8 slots; the RTL
 declares 8 KB (`tbuf[0:8191]`, 16 slots) for the PC track formats.
@@ -242,5 +265,5 @@ declares 8 KB (`tbuf[0:8191]`, 16 slots) for the PC track formats.
 
 | bench | checks |
 |---|---|
-| `tb/fdc/tb_fdc.sv` (`make tb-fdc`) | `m20_fdc` + `disk_stream` against a behavioural hps_io block server (`img_io.cpp`): slot 0 a real PCOS image file, slot 1 a synthetic 640K or 160K image. Phases: status and register tests; the boot ROM's `disk_io` sequence (select via 0x21, /DDEN per block, Restore, Seek + Verify, Read with DRQ/BUSY polling, FM 128 B on T0S0, MFM 256 B after; drive 1 empty = NOT READY); density mismatch = RNF after 4+ revolutions; multi-sector read of a whole track then RNF at sector 17; Read Address; Step commands; seek verify error; INTRQ; Force Interrupt D0/D8; Write Sector single and multi, read back, write-back to the file re-read and compared; Write Track MFM (cylinder 4 side 1) and FM (T0S0), sectors read back, file checked; 640K cylinder 79 side 1; 160K side 1 RNF; write protect; PC 360K: 512-byte MFM on T0S0 and cylinder 39 side 1, 9-sector multi read, Read Address size code 2, sector write, 9 x 512 format |
+| `tb/fdc/tb_fdc.sv` (`make tb-fdc`) | `m20_fdc` + `disk_stream` against a behavioural hps_io block server (`img_io.cpp`): slot 0 a real PCOS image file, slot 1 a synthetic 640K or 160K image. Phases: status and register tests; the boot ROM's `disk_io` sequence (select via 0x21, /DDEN per block, Restore, Seek + Verify, Read with DRQ/BUSY polling, FM 128 B on T0S0, MFM 256 B after; drive 1 empty = NOT READY); density mismatch = RNF after 4+ revolutions; multi-sector read of a whole track then RNF at sector 17; Read Address; Step commands; seek verify error; INTRQ; Force Interrupt D0/D8; Write Sector single and multi, read back, write-back to the file re-read and compared; Write Track MFM (cylinder 4 side 1) and FM (T0S0), sectors read back, file checked; 640K cylinder 79 side 1; 160K side 1 RNF; write protect; PC 360K: 512-byte MFM on T0S0 and cylinder 39 side 1, 9-sector multi read, Read Address size code 2, sector write, 9 x 512 format; Force Interrupt during Write Sector and Write Track (written part kept, a queued command after the write-back); write protect after the 30 ms head load; `disk_stream` block count just below 512 MB; medium change during Write Sector (data phase, and while `disk_stream` takes the block) and Write Track: NOT READY, no image write; D2 interrupt on a change |
 | `tb/core/tb_core.sv` | PCOS boots and runs from the streamed image; every new LBA logged |
