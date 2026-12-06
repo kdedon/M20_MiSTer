@@ -6,12 +6,14 @@
 //   0x101/0x103          8292, A0 = A1
 //   0x161-0x16F (odd)    8291A, RS2-RS0 = A3-A1
 //   0x1A0/0x1A2          8259A on D1-D8, A0 = A1 (word I/O)
-// Slave 8259 inputs: IR1 8292 TCI, IR2 8292 SPI, IR3 8291A INT,
-// IR4 8292 input buffer empty, IR5 8292 OBF.
+// Slave 8259 inputs: IR1 8292 TCI, IR2 8292 SPI, IR3 8291A INT inverted,
+// IR4 8292 IBFI inverted, IR5 8292 OBFI.
 //
 // cs / cs16 cover the strobe and its end clock (mainboard read mux).
 `default_nettype none
-module m20_ieee (
+module m20_ieee #(
+  parameter int CLK_MHZ = 48
+) (
   input  logic        clk,
   input  logic        rst_n,
   input  logic        en,             // card fitted
@@ -40,16 +42,16 @@ module m20_ieee (
   assign cs16   = board && io_addr[7:5] == 3'b101;
   assign cs     = cs_ctl || cs_tl;
 
-  logic tl_int, tci, spi, obf, ibf;
-  m20_gpib u_gpib (
+  logic tl_int, tci, spi, obfi, ibfi;
+  m20_gpib #(.CLK_MHZ(CLK_MHZ)) u_gpib (
     .clk, .rst_n, .cs_tl, .cs_ctl, .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
-    .rdata, .tl_int, .ctl_tci(tci), .ctl_spi(spi), .ctl_obf(obf), .ctl_ibf(ibf)
+    .rdata, .tl_int, .ctl_tci(tci), .ctl_spi(spi), .ctl_obfi(obfi), .ctl_ibfi(ibfi)
   );
 
   logic irq;
   m20_xpic u_pic (
     .clk, .rst_n, .cs(cs16), .io_rd, .io_wr, .io_addr, .io_wdata, .rdata(pic_rdata),
-    .pic_inta_n, .cas, .ir({2'b00, obf, !ibf, tl_int, spi, tci, 1'b0}), .irq
+    .pic_inta_n, .cas, .ir({2'b00, obfi, !ibfi, !tl_int, spi, tci, 1'b0}), .irq
   );
   assign comvi1 = en && irq;
 
