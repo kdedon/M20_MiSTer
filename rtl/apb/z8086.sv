@@ -7,7 +7,13 @@
 // handler's first instruction take a second interrupt); a REP prefix whose SC
 // meets the previous instruction's RNI is kept (it was dropped); CMC
 // complements the carry the previous instruction's last uop writes in the same
-// cycle (it complemented the old carry).
+// cycle (it complemented the old carry); reset clears FLAGS, DS, ES, SS; POP sr
+// and MOV sr,r/m hold interrupts off for one instruction (POP sr never did, the
+// MOV sr store did); INTR is sampled at each instruction end with IF as the next
+// instruction sees it and taken at the FC in that cycle (it was taken one
+// instruction late, after a CLI too); HLT resumes on NMI or enabled INTR (only
+// reset left it); TF single step and REP string interrupts (both missing); an
+// interrupt entry waits for the previous instruction's last write.
 //
 // z8086 - a 8086 core driven by the original microcode.
 // nand2mario, December 2025
@@ -180,7 +186,9 @@ reg        F1Z;              // REPZ vs REPNZ (IR[0])
 reg        intr_pending;     // Latched INTR request
 reg        nmi_pending;      // Latched NMI request
 reg        nmi_r, nmi_rr;    // NMI synchronizer (edge detection)
-wire       interrupt_request = nmi_pending | intr_pending;
+reg        trap_pending;     // TF was set at the start of the last instruction
+wire       intr_req;         // INTR to take at this FC
+wire       interrupt_request = nmi_pending | intr_req | trap_pending;
 wire       int_insn = IR == 8'hCC | IR == 8'hCD | IR == 8'hCE;  // INT 3, INT n, INTO and the interrupt sequence
 reg        delay_interrupt;  // delay interrupt by one instruction, 
                              // set after prefix / segment register instruction
@@ -276,6 +284,9 @@ always @(posedge clk) if (ce) begin
         word <= 1'b0;
         CS <= 16'hFFFF;
         IP <= 16'b0;
+        DS <= 16'h0000;
+        ES <= 16'h0000;
+        SS <= 16'h0000;
         AX <= 16'h0000;
         TMPA <= 16'h0000;
         TMPB <= 16'h0000;
@@ -511,7 +522,10 @@ always @(posedge clk) if (ce) begin
 end
 
 // First Clock: ready to read the first byte of the instruction from Q
-assign FC = (loader_state == 2'd0 | loader_state == 2'd2 & (NXT | RNI)) & ~q_empty;
+// An interrupt entry waits for the previous instruction's last bus cycle: its first
+// uop loads OPR, which a split word write still reads.
+assign FC = (loader_state == 2'd0 | loader_state == 2'd2 & (NXT | RNI)) & ~q_empty & not_halted &
+            ~(interrupt_request & ~delay_interrupt & (bus_pending | bus_wait | ROME & T6));
 // Second Clock: group decode is ready, ready to read the 2nd byte for 2BR instructions
 //               or start microcode execution for 1-byte instructions
 assign SC = (loader_state == 2'd1 | loader_state == 2'd3) & (g_2br_not | ~q_empty);
@@ -589,7 +603,7 @@ always @(posedge clk) if (ce) begin
             if (interrupt_request & ~delay_interrupt) begin
                 // On interrupt, go to 1r0000000.00ab 
                 // ab: 00 (trap), 01 (NMI), 10 (INTR)
-                {AR, CR} <= {9'b1_0000_0000, 2'b00, nmi_pending ? 2'b01 : 2'b10};  // INTR microcode address
+                {AR, CR} <= {9'b1_0000_0000, 2'b00, intr_req & ~nmi_pending, nmi_pending};
                 IR <= 8'hCD;          // INT n
 
                 // Block normal group decode
@@ -618,7 +632,9 @@ always @(posedge clk) if (ce) begin
             end
         end
         // Second cycle: group decode complete
-        if (SC & IR == 8'hF4) not_halted <= 1'b0; // handle HLT
+        // HLT stops loading until NMI or an enabled INTR, which is then taken
+        if (SC & IR == 8'hF4) not_halted <= 1'b0;
+        else if (nmi_pending | intr_pending) not_halted <= 1'b1;
         if (SC & ~g_1bl) begin                  // Second Cycle
             ROME <= not_halted;
             CR <= CR + 4'b1;
@@ -700,7 +716,7 @@ always @(posedge clk) if (ce) begin
                 6'b??1_011: taken = X0;    // X0
                 6'b??1_100: taken = ~CF;   // NCY
                 6'b??1_101: taken = F1;    // F1 flag is active
-                // 6'b??1_110: taken = INT;   // INT
+                6'b??1_110: taken = (interrupt_request | intr & F[9]) & ~delay_interrupt; // INT: REP string yields
                 6'b??1_111: taken = XC;    // XC
                 /// short jump only
                 6'b000_000: taken = ZF ^ F1Z; // F1ZZ
@@ -782,19 +798,30 @@ end
 // Interrupt delay (8086 interrupt bug)
 always @(posedge clk) if (ce) begin
     if (SC & (g_prefix | 
-              IR[7:5] == 8'h17 |     // POP SS         
-              g_seg_reg_bits         // MOV sr,xxx
+              IR[7:5] == 3'b000 & IR[2:0] == 3'b111 |  // POP sr
+              IR == 8'h8E            // MOV sr,xxx
         )) delay_interrupt <= 1'b1;
-    if (FC) delay_interrupt <= 1'b0; // clear delay after next instruction
+    if (FC | ~reset_n) delay_interrupt <= 1'b0; // clear delay after next instruction
 end
 
 //----------------------------------------------------------------- External Interrupt
 
-// Sample external interrupts at instruction completion
+// TF after this cycle: POPF/IRET may load it in the cycle of the next FC.
+wire tf_eu = ~(ROME & ~stall) ? F[8] : CITF ? 1'b0 :
+             (s_bus_rdy && uc_d == LOC_F) ? s_bus[8] : F[8];
+
+// INTR is sampled at every instruction end with IF as the next instruction sees it:
+// CLI masks its own end, STI's set shows one instruction later.  Taken at the FC in
+// the same cycle; a delayed one is sampled again at the next end.
+wire intr_end = ROME & RNI | SC & g_1bl & ~g_prefix | ~not_halted;
+wire intr_ok  = intr & F[9] & ~int_insn & ~(SC & g_1bl & IR == 8'hFA);
+assign intr_req = intr_end ? intr_ok : intr_pending;
+
 always @(posedge clk) if (ce) begin
     if (~reset_n) begin
         intr_pending <= 1'b0;
         nmi_pending <= 1'b0;
+        trap_pending <= 1'b0;
         nmi_r <= 1'b0;
         nmi_rr <= 1'b0;
     end else begin
@@ -806,18 +833,21 @@ always @(posedge clk) if (ce) begin
             nmi_pending <= 1'b1;
         end
 
-        // Instruction completion boundary
-        if (ROME & RNI | SC & g_1bl & ~g_prefix) begin
-            // INTR checked only if IF=1 (interrupts enabled)
-            if (intr & F[9] & ~int_insn & ~intr_pending) begin
-                intr_pending <= 1'b1;
-            end
-        end
+        if (intr_end) intr_pending <= intr_ok;
 
         // Clear pending flags when interrupt is serviced
         if (FC & interrupt_request & ~delay_interrupt) begin
             if (nmi_pending) nmi_pending <= 1'b0;
-            else if (intr_pending) intr_pending <= 1'b0;
+            else if (intr_req) intr_pending <= 1'b0;
+        end
+
+        // Single step: TF is latched at each instruction start and traps at the next.
+        // NMI and INTR go first and leave the trap pending, so it hits the handler's
+        // first instruction; the trap itself drops it.
+        if (FC) begin
+            if (~delay_interrupt & (nmi_pending | intr_req)) ;
+            else if (~delay_interrupt & trap_pending) trap_pending <= 1'b0;
+            else trap_pending <= tf_eu;
         end
     end
 end
@@ -879,6 +909,10 @@ always @(posedge clk) if (ce) begin
     if (SC) begin
         if (g_prefix & IR[7]) F1 <= 1'b1;          // REP/REPZ/REPE active
         if (IR[7:6] == 2'b11) F1Z <= IR[0];        // REPNZ/REPZ/LOOPNZ/LOOPZ active
+    end
+    if (!reset_n) begin
+        F <= 16'h0002;
+        F1 <= 1'b0;
     end
 end
 

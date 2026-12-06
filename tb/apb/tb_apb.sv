@@ -2,14 +2,21 @@
 //
 //  1. Translator + mapping PROM: the 16 KB blocks every 8086 page reaches in
 //     each of the seven memory configurations, against the published table.
-//  2. Handshake: OUT 3FFA probe (NMI, no run), OUT 3FFC (run, /BUSREQ, the
-//     8086 leaves reset), the 8086's OUT 7FFA (NMI, release, reset), twice;
-//     and no response with the card not fitted.
+//  2. Handshake: no response before the image is loaded; OUT 3FFA probe
+//     (NMI, no run), OUT 3FFC (run, /BUSREQ, the 8086 leaves reset), the
+//     8086's OUT 7FFA (NMI, release, reset); and no response with the card
+//     not fitted.
 //  3. The 8086 test program: byte lanes, page translation, I/O window, NVI
 //     and VI acknowledge cycles with their vectors, odd-stack pushes, and the
 //     return address of an interrupt taken inside a counting loop; a VI raised
 //     during the NVI entry waits for its IRET; REP MOVSW at an odd address;
-//     CMC right after CMP.
+//     CMC right after CMP; 8086 interrupt rules: INTR after the instruction
+//     following STI, POP SS and STI; MOV SS; CLI hold it off, STI; HLT resumes
+//     after the HLT, REP STOSW yields at the prefix, CLI; HLT stays halted, a
+//     reset clears IF; TF single step around MOV SS, INT n, an odd-stack PUSH
+//     and REP.
+// Run 1 ends with OUT 7FFA, run 2 (NVI raised from the start) in CLI; HLT and a
+// machine reset.
 // The model's CPU clock rises at random 12-19 clock spacing; /BUSACK
 // follows /BUSREQ after two rises.
 `default_nettype none
@@ -123,10 +130,10 @@ module tb_apb;
     as_q <= as_n; ds_q <= ds_n;
     if (!as_n) begin
       a_l = ad; sn_l = sn[3:0]; st_l = st; rw_l = r_w; bw_l = b_w;
-      if (busack_n) fail("card drove /AS without /BUSACK");
+      if (busack_n && rst_n) fail("card drove /AS without /BUSACK");
       if (sn[6:4] != 3'd0) fail("SN6-4 not 0");
     end
-    if (!ds_q && ds_n) begin
+    if (!ds_q && ds_n && rst_n) begin
       if (st_l == 4'b1100) begin
         n_mem++;
         if (!rw_l) begin
@@ -139,6 +146,7 @@ module tb_apb;
       end else if (st_l == 4'b0010) begin
         n_io++;
         io_log.push_back(mk(a_l, !rw_l, bw_l, rw_l ? 16'h0000 : ad));
+        if (!rw_l && a_l == 16'h0181) sig(ad[7:0]);
         if ($test$plusargs("v")) $display("t=%0t I/O %s %04h b%0d %04h", $time, rw_l ? "in " : "out", a_l, bw_l, ad);
       end else if (st_l == 4'b0110) begin
         n_nviack++; nvi <= 1'b0;
@@ -164,6 +172,30 @@ module tb_apb;
   always @(posedge clk) if (dut.start && $test$plusargs("v2"))
     $display("t=%0t 8086 %s%s%s %05h w%0d d %04h", $time, dut.c_inta ? "inta" : dut.c_wr ? "wr" : "rd",
              dut.c_io ? " io" : "", dut.x_bus ? "" : " local", dut.c_addr, dut.c_word, dut.c_dout);
+
+  // Program signals: 3 raise VI now; 4 raise VI once the 8086 has halted; 6 raise it
+  // during the REP STOSW.
+  int  vi_wait = -1;
+  logic vi_halt = 1'b0;
+  task automatic sig(input logic [7:0] code);
+    if (code == 8'h03) vi <= 1'b1;
+    else if (code == 8'h04) begin vi_wait = 3000; vi_halt = 1'b1; end
+    else if (code == 8'h06) begin vi_wait = 1500; vi_halt = 1'b0; end
+  endtask
+  always @(posedge clk) begin
+    if (vi_wait > 0) vi_wait--;
+    else if (vi_wait == 0) begin
+      if (vi_halt && dut.u_cpu.not_halted) fail("STI; HLT did not halt");
+      vi <= 1'b1;
+      vi_wait = -1;
+    end
+  end
+
+  // +dbg: interrupt entries and HLTs
+  always @(posedge clk) if (dut.ce8 && dut.u_cpu.FC && dut.u_cpu.interrupt_request && !dut.u_cpu.delay_interrupt && $test$plusargs("dbg"))
+    $display("t=%0t INT n%0d i%0d t%0d ip %04h qlen %0d", $time, dut.u_cpu.nmi_pending, dut.u_cpu.intr_req, dut.u_cpu.trap_pending, dut.u_cpu.IP, dut.u_cpu.q_len);
+  always @(posedge clk) if (dut.ce8 && dut.u_cpu.SC && dut.u_cpu.IR == 8'hF4 && $test$plusargs("dbg"))
+    $display("t=%0t HLT", $time);
 
   int n_nmi = 0;
   logic nmi_q = 1'b1;
@@ -229,11 +261,15 @@ module tb_apb;
     return zmem[a >> 1];
   endfunction
 
+  logic [7:0] sig_codes[5] = '{8'h03, 8'h03, 8'h03, 8'h04, 8'h06};
+
   task automatic run_program(input int pass);
     int t0;
     logic [15:0] i2, i4, i6, i8;
     io_log.delete();
     n_nviack = 0; n_viack = 0;
+    zmem[16'h2FE >> 1] = 16'(pass);
+    if (pass == 2) nvi <= 1'b1;                     // must wait for the program's STI
     z_out(16'h3FFC);
     t0 = 0;
     while (!(busack_n == 1'b0)) begin @(posedge clk); t0++; if (t0 > 1000) break; end
@@ -242,6 +278,8 @@ module tb_apb;
       repeat (2) @(posedge clk);
       if (!dut.u_cpu.reset_n) fail("8086 still in reset while granted");
     end
+    wait (io_log.size() == 1);
+    if (n_nviack != 0) fail("NVI taken before the first instruction: reset left IF set");
     // interrupts on the program's signal
     wait (io_log.size() == 7);
     if (io_log[6].a != 16'h0181 || io_log[6].d[7:0] != 8'h01) fail("no interrupt signal write");
@@ -254,6 +292,17 @@ module tb_apb;
     t0 = 0;
     while (vi && t0 < 200000) begin @(posedge clk); t0++; end
     if (vi) fail("VI never acknowledged");
+    if (pass == 2) begin
+      wait (io_log.size() == 13);
+      vi <= 1'b1;
+      repeat (4000) @(posedge clk);
+      if (dut.u_cpu.not_halted || !vi) fail("CLI; HLT left the halt state");
+      if (io_log.size() != 13) fail("CLI; HLT: program continued");
+      vi <= 1'b0;
+      rst_n <= 1'b0;
+      repeat (4) @(posedge clk);
+      rst_n <= 1'b1;
+    end
     t0 = 0;
     while (run && t0 < 2000000) begin @(posedge clk); t0++; end
     if (run) begin fail("8086 never cleared run"); return; end
@@ -283,19 +332,37 @@ module tb_apb;
       fail($sformatf("REP MOVSW at an odd address: CX %04h", z0(16'h20E)));
     if (z0(16'h216) != 16'h0000) fail("CMC after CMP kept the carry");
     if (z0(16'h20C) != 16'h7FF9) fail($sformatf("VI taken inside the NVI entry: SP %04h", z0(16'h20C)));
-    if (n_nviack != 1 || n_viack != 1) fail($sformatf("acks: NVI %0d VI %0d", n_nviack, n_viack));
+    if (n_nviack != 1 || n_viack != 6) fail($sformatf("acks: NVI %0d VI %0d", n_nviack, n_viack));
+    begin
+      string rn[7] = '{"POP SS", "after STI", "STI; MOV SS; CLI", "after CLI", "STI; HLT",
+                       "REP STOSW", "REP STOSW count"};
+      for (int i = 0; i < 7; i++)
+        if (z0(16'h500 + 2 * i) != z0(16'h540 + 2 * i))
+          fail($sformatf("%s: %04h, expected %04h", rn[i], z0(16'h500 + 2 * i), z0(16'h540 + 2 * i)));
+      if (z0(16'h244) == 0 || z0(16'h244) >= 200)
+        fail($sformatf("REP STOSW interrupted at CX %0d", z0(16'h244)));
+      for (int i = 0; i < 200; i++)
+        if (z0(16'h600 + 2 * i) != 16'hA55A) begin fail($sformatf("REP STOSW word %0d", i)); break; end
+      if (z0(16'h260) != 24) fail($sformatf("%0d traps", z0(16'h260) / 2));
+      for (int i = 0; i < 12 && i < z0(16'h260) / 2; i++)
+        if (z0(16'h262 + 2 * i) != z0(16'h2A0 + 2 * i))
+          fail($sformatf("trap %0d at %04h, expected %04h", i, z0(16'h262 + 2 * i), z0(16'h2A0 + 2 * i)));
+    end
     begin
       io_t e[$];
       e.push_back(mk(16'h0140, 1, 0, 16'h00C8)); e.push_back(mk(16'h0021, 1, 1, 16'h5A5A));
       e.push_back(mk(16'h0060, 1, 1, 16'h3C3C)); e.push_back(mk(16'h0061, 0, 1, 16'h0000));
       e.push_back(mk(16'h0140, 0, 0, 16'h0000)); e.push_back(mk(16'h0062, 0, 1, 16'h0000));
-      e.push_back(mk(16'h0181, 1, 1, 16'h0101)); e.push_back(mk(16'h0181, 1, 1, 16'h0202));
-      if (io_log.size() != 9) fail($sformatf("%0d I/O cycles", io_log.size()));
+      e.push_back(mk(16'h0181, 1, 1, 16'h0101));
+      foreach (sig_codes[i]) e.push_back(mk(16'h0181, 1, 1, {2{sig_codes[i]}}));
+      if (pass == 1) begin
+        e.push_back(mk(16'h0181, 1, 1, 16'h0202)); e.push_back(mk(16'h3FFA, 1, 0, 16'h0000));
+      end else e.push_back(mk(16'h0181, 1, 1, 16'h0505));
+      if (io_log.size() != e.size()) fail($sformatf("%0d I/O cycles", io_log.size()));
       for (int i = 0; i < e.size() && i < io_log.size(); i++)
-        if (io_log[i].a != e[i].a || io_log[i].w != e[i].w || io_log[i].b != e[i].b || io_log[i].d != e[i].d)
+        if (io_log[i].a != e[i].a || io_log[i].w != e[i].w || io_log[i].b != e[i].b ||
+            (io_log[i].d != e[i].d && io_log[i].a != 16'h3FFA))
           fail($sformatf("I/O %0d: %04h w%0d b%0d %04h", i, io_log[i].a, io_log[i].w, io_log[i].b, io_log[i].d));
-      if (io_log.size() == 9 && (io_log[8].a != 16'h3FFA || !io_log[8].w || io_log[8].b))
-        fail("CLRRUN cycle");
     end
     $display("run %0d: %0d memory cycles, %0d I/O cycles, NMI %0d", pass, n_mem, n_io, n_nmi);
   endtask
@@ -317,6 +384,10 @@ module tb_apb;
     // 2, 3
     repeat (4) @(posedge clk);
     rst_n <= 1'b1;
+    z_out(16'h3FFA);
+    z_out(16'h3FFC);
+    repeat (200) @(posedge clk);
+    if (n_nmi != 0 || !busreq_n) fail("card answered before its image was loaded");
     load_image();
     repeat (20) @(posedge clk);
     z_out(16'h3FFA);
@@ -326,13 +397,21 @@ module tb_apb;
     run_program(1);
     if (n_nmi != 2) fail($sformatf("%0d NMI after the 8086 release", n_nmi));
     run_program(2);
+    if (n_nmi != 2) fail($sformatf("%0d NMI after the machine reset", n_nmi));
     fitted <= 1'b0;
     repeat (20) @(posedge clk);
     z_out(16'h3FFA);
     z_out(16'h3FFC);
     repeat (200) @(posedge clk);
-    if (n_nmi != 3) fail($sformatf("not fitted: NMI count %0d", n_nmi));
+    if (n_nmi != 2) fail($sformatf("not fitted: NMI count %0d", n_nmi));
     if (!busreq_n || !busack_n) fail("not fitted: bus requested");
+    // a new download pulls the card until it completes
+    fitted <= 1'b1;
+    @(posedge clk); ld_we <= 1'b1; ld_addr <= 15'd0; ld_data <= img[0];
+    @(posedge clk); ld_we <= 1'b0;
+    z_out(16'h3FFA);
+    repeat (50) @(posedge clk);
+    if (n_nmi != 2) fail("card answered during a download");
 
     if (errors == 0) $display("PASS");
     else $display("FAIL: %0d errors", errors);
