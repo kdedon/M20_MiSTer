@@ -27,7 +27,8 @@
 // acknowledge.  Nothing drives the bus in an NVI acknowledge: vector 0xFF.
 //
 // Image (ld_*): bytes 0000-3FFF the ROM as the 8086 sees it at FC000;
-// 4000-47FF the CPU microcode, 512 words of 4 bytes, little endian.
+// 4000-47FF the CPU microcode, 512 words of 4 bytes, little endian.  The
+// card is absent until the last byte of an image has been written.
 `default_nettype none
 module m20_apb (
   input  logic        clk,           // 48 MHz
@@ -77,18 +78,28 @@ module m20_apb (
   end
   assign ce8 = div_q == CE_LAST;
 
+  // ---- image loaded ---------------------------------------------------------------
+  // A download restarts at byte 0: the card is pulled until it completes.
+  logic loaded_q = 1'b0;
+  logic present;
+  always_ff @(posedge clk) begin
+    if (ld_we && ld_addr == 15'd0)           loaded_q <= 1'b0;
+    else if (ld_we && ld_addr == 15'h47FF)   loaded_q <= 1'b1;
+  end
+  assign present = fitted && loaded_q;
+
   // ---- handshake ------------------------------------------------------------------
   logic hs_hit, hs_set, hs_clr, run_q, own, own_q;
   assign hs_hit = io_addr[13:3] == 11'h7FF;
   assign hs_set = hs_hit && io_addr[2:1] == 2'b10;
   assign hs_clr = hs_hit && io_addr[2:1] == 2'b01;
   always_ff @(posedge clk) begin
-    if (!rst_n || !fitted)    run_q <= 1'b0;
+    if (!rst_n || !present)   run_q <= 1'b0;
     else if (io_end && hs_clr) run_q <= 1'b0;
     else if (io_end && hs_set) run_q <= 1'b1;
   end
   assign busreq_n = !run_q;
-  assign nmi_n    = !(fitted && io_act && hs_clr);
+  assign nmi_n    = !(present && io_act && hs_clr);
   assign own      = run_q && !busack_n;
   assign run      = run_q;
   // 8086 RESET, and everything on the card's bus side.
@@ -118,13 +129,15 @@ module m20_apb (
   assign uc_we = ld_we && ld_addr[14] && ld_addr[1:0] == 2'd2 && ld_addr[13:11] == 3'd0;
 
   // ---- CPU ------------------------------------------------------------------------
+  // NMI is the card's own /NMI driver, as on the board; the 8086 is reset when its
+  // OUT 7FFA ends, before it can act on it.
   logic [19:0] c_addr;
   logic [15:0] c_din, c_dout;
   logic        c_rd, c_wr, c_io, c_word, c_inta, c_ready;
   z8086 u_cpu (
     .clk(clk), .ce(ce8), .reset_n(own_q),
     .addr(c_addr), .din(c_din), .dout(c_dout), .wr(c_wr), .rd(c_rd), .io(c_io),
-    .word(c_word), .ready(c_ready), .intr(fitted && (vi || nvi)), .nmi(1'b0), .inta(c_inta),
+    .word(c_word), .ready(c_ready), .intr(present && (vi || nvi)), .nmi(!nmi_n), .inta(c_inta),
     .uc_we(uc_we), .uc_addr(ld_addr[10:2]), .uc_data({ld_data[4:0], uc_lo_q})
   );
 
