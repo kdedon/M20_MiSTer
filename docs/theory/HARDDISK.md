@@ -73,8 +73,9 @@ Why this shape:
 - **One block, two sectors.** The image block is 512 bytes and a sector
   256, so `half_q = lba[0]` picks the half. A read fetches the block and
   the host reads its half through `ptr_q`; a write collects 256 host
-  bytes into the half, then reads the block from the image, overwriting
-  only the other half (`keep_q`), and writes the whole block back.
+  bytes in a third buffer part (`sbuf` 512-767), then reads the whole
+  block from the image and writes it back with its half taken from
+  there.  The half is known only once the buffer is full.
 - **Format is a zero fill.** Format Track takes the host's 256 format
   bytes as the WD1000 does (and ignores them), then walks the track's
   blocks `trk0/2 .. (trk0 + 32)/2`, zeroing the halves inside the track
@@ -91,7 +92,7 @@ Why this shape:
 
 Clears INTRQ, error and DRQ; with the drive not ready sets aborted
 command and INTRQ. Otherwise it latches `jdrv_q`, `half_q`, `trk0_q`,
-`blk_q = lba / 2` and dispatches on `wd_q[7:4]`:
+`blk_q = lba / 2` (used by a read) and dispatches on `wd_q[7:4]`:
 
 | op | code | action |
 |---|---|---|
@@ -114,11 +115,16 @@ cylinder-low read while idle also clears DRQ.
 
 ### Write
 
-`E_DATA`: each data write with DRQ stores `wd_q` at `{half_q, ptr_q}` and
-advances; at the 256th byte BSY sets and the checks run (`id_ok` for a
-write, `trk_ok` for a format; read-only drive = aborted). Then `E_RD`
-fetches the block with `keep_q` = the other half only, so the host's
-half survives, `E_WR`/`E_WRX` write the block back, `E_NEXT` ends with
+`E_DATA`: each data write with DRQ stores `wd_q` at `512 + ptr_q` and
+advances. BSY is clear meanwhile, so the host may still change the task
+file; the WD1000 does its implied seek and ID search only after the
+buffer is full, from the task file as it is then. So at the 256th byte
+BSY sets, drive and address are latched from the live task file
+(`jdrv_q`, `half_q`, `trk0_q`, `blk_q`) and the checks run on the same
+values (drive not ready = aborted, `id_ok` for a write, `trk_ok` for a
+format, read-only drive = aborted). Then `E_RD` fetches the whole
+block, `E_WR`/`E_WRX` write it back with the `half_q` half read from
+the host's part, `E_NEXT` ends with
 INTRQ (or, for a format, steps `blk_q` to `blk_end_q` with fresh
 `keep_q`/`zero_q` from `in_trk`, and finally zeroes the sector count).
 
@@ -149,5 +155,5 @@ rotational model.
 
 | bench | checks |
 |---|---|
-| `tb/hdc/tb_hdc.sv` (`make tb-hdc`) | `m20_iodec` + `m20_hdc` + `disk_stream` against a behavioural hps_io server: slot 2 a 180-cylinder patterned image, slot 3 small and read-only; a reference copy follows every write and format. Card absent while nothing is mounted (0xFFFF); status after mount; both halves of a block read; write then read back with the other half untouched; format of an odd and an even track start with neighbouring sectors kept; ID not found (sector 33, head 6, cylinder 180, size code 1, format head 6); not ready; reads while busy return status; write to the read-only drive aborted; INTRQ; eject; the whole image compared after write-back |
+| `tb/hdc/tb_hdc.sv` (`make tb-hdc`) | `m20_iodec` + `m20_hdc` + `disk_stream` against a behavioural hps_io server: slot 2 a 180-cylinder patterned image, slot 3 small and read-only; a reference copy follows every write and format. Card absent while nothing is mounted (0xFFFF); status after mount; both halves of a block read; write then read back with the other half untouched; format of an odd and an even track start with neighbouring sectors kept; ID not found (sector 33, head 6, cylinder 180, size code 1, format head 6); not ready; reads while busy return status; write to the read-only drive aborted; INTRQ; eject; task file changed during a write's data phase (even to odd half and back: the address at buffer full is written, the first one untouched; changed to sector 33: ID not found, nothing written); the whole image compared after write-back |
 | `tb/core/tb_core.sv` `+hd=<file>` | ROM 2.x boot from the card |
