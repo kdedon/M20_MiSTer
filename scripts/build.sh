@@ -11,7 +11,7 @@ quartus() {
   if command -v "$1" >/dev/null 2>&1; then
     (cd "${repo}" && "$@")
   else
-    docker run --rm --user "$(id -u):$(id -g)" --volume "${repo}:/work" --workdir /work \
+    docker run --rm --memory=12g --memory-swap=12g --user "$(id -u):$(id -g)" --volume "${repo}:/work" --workdir /work \
       "${image}" "/opt/intelFPGA_lite/quartus/bin/$1" "${@:2}"
   fi
 }
