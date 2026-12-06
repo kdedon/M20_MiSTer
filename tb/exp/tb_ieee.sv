@@ -1,6 +1,7 @@
 // m20_ieee with the mainboard 8259 as master: decode (ports, A9/A10
 // mirrors, nothing elsewhere or with the card out), the 8291A and 8292
-// registers on an empty bus, and the slave 8259 vectoring through IR1.
+// registers on an empty bus, the PCOS IEEE.SAV start-up sequence, and the
+// slave 8259 vectoring through IR1.
 `timescale 1ns/1ps
 `default_nettype none
 module tb_ieee;
@@ -53,6 +54,22 @@ module tb_ieee;
   int n_mstr = 0;
   always @(posedge clk) if (cs_pic && io_rd && pic_word == master_word) n_mstr++;
 
+  task automatic us_wait(input int n);
+    clocks(48 * n);
+  endtask
+
+  // 8292 write, then wait for it to complete.
+  task automatic ctl_wr(input bit a0, input logic [7:0] d);
+    io_write(a0 ? CTL1 : CTL0, {8'h00, d});
+    us_wait(101);
+  endtask
+
+  // 8292 register read through a utility command.
+  task automatic ctl_rd(input logic [7:0] c, output logic [7:0] d);
+    ctl_wr(1, c);
+    io_read8(CTL0, d);
+  endtask
+
   task automatic probe(input logic [15:0] a, input bit exp8, input bit exp16, input string what);
     int s8, s16;
     s8 = n8; s16 = n16;
@@ -86,6 +103,7 @@ module tb_ieee;
     en = 1'b1;
 
     // ---- 8291A ----
+    us_wait(100);                                  // 8292 power-on IFC
     io_read8(tl(1), b); check("ISR1 idle", b, 8'h00);
     io_read8(tl(2), b); check("ISR2 idle", b, 8'h00);
     io_read8(tl(4), b); check("address status idle", b, 8'h00);
@@ -94,32 +112,158 @@ module tb_ieee;
     io_read8(tl(6), b); check("address 0", b, 8'h15);
     io_read8(tl(7), b); check("address 1", b, 8'h63);
     io_write(tl(4), 16'h0080);                     // ton
-    io_read8(tl(4), b); check("address status ton", b, 8'h08);
+    io_read8(tl(4), b); check("ton held in pon", b, 8'h80);
+    io_read8(tl(1), b); check("no BO in pon", b, 8'h00);
+    io_write(tl(5), 16'h0000);                     // immediate execute pon
+    io_read8(tl(4), b); check("address status ton", b, 8'h82);
+    io_read8(tl(1), b); check("BO after pon", b, 8'h02);
+    io_read8(tl(1), b); check("ISR1 cleared by read", b, 8'h00);
+    io_write(tl(0), 16'h0055);                     // data out, no acceptor
+    io_read8(tl(1), b); check("ERR, BO waits T1", b, 8'h04);
+    us_wait(4);                                    // T1 = 8 / 2 us
+    io_read8(tl(1), b); check("BO after T1", b, 8'h02);
     io_write(tl(4), 16'h0040);                     // lon
-    io_read8(tl(4), b); check("address status lon", b, 8'h10);
+    io_read8(tl(4), b); check("address status lon", b, 8'h44);
+    io_write(tl(0), 16'h0055);
+    io_read8(tl(1), b); check("no ERR as listener", b, 8'h00);
+    io_write(tl(4), 16'h00C0);                     // talk to itself
+    io_read8(tl(4), b); check("address status ton lon", b, 8'hC6);
+    io_write(tl(0), 16'h005A);
+    io_read8(tl(1), b); check("own byte in", b, 8'h01);
+    us_wait(5);
+    io_read8(tl(1), b); check("no BO before data in is read", b, 8'h00);
+    io_read8(tl(0), b); check("data in", b, 8'h5A);
+    us_wait(5);
+    io_read8(tl(1), b); check("BO after data in is read", b, 8'h02);
+    io_write(tl(4), 16'h0080);
     io_write(tl(3), 16'h0041);
     io_read8(tl(3), b); check("serial poll status", b, 8'h41);
-    io_write(tl(0), 16'h0055);                     // data out, no listener
-    io_read8(tl(1), b); check("ISR1 ERR", b, 8'h04);
-    io_read8(tl(1), b); check("ISR1 cleared by read", b, 8'h00);
-    check("INT masked", dut.tl_int, 0);
+    io_write(tl(5), 16'h0008);                     // pon held
+    io_read8(tl(3), b); check("no SRQS in pon", b, 8'h01);
+    io_read8(tl(4), b); check("no TA in pon", b, 8'h80);
+    io_write(tl(5), 16'h0000);
+    io_read8(tl(1), b);
     io_write(tl(1), 16'h0004);                     // IMR1 ERR
     io_write(tl(0), 16'h0055);
     check("INT on ERR", dut.tl_int, 1);
     io_read8(tl(2), b); check("ISR2 INT", b, 8'h80);
     io_read8(tl(6), b); check("address 0 INT", b, 8'h95);
-    io_read8(tl(1), b); check("ISR1 ERR again", b, 8'h04);
+    io_read8(tl(1), b); check("ISR1 ERR", b, 8'h04);
     check("INT cleared", dut.tl_int, 0);
+    io_write(tl(5), 16'h00A8);                     // aux B: INT active low
+    check("INT pin inverted", dut.tl_int, 1);
     io_write(tl(5), 16'h0002);                     // chip reset
-    io_read8(tl(6), b); check("chip reset clears address 0", b, 8'h00);
+    check("chip reset clears aux B", dut.tl_int, 0);
+    io_read8(tl(6), b); check("chip reset keeps address 0", b, 8'h15);
     io_read8(tl(3), b); check("chip reset clears serial poll", b, 8'h00);
+    io_read8(tl(4), b); check("chip reset keeps the mode", b, 8'h80);
+    io_write(tl(5), 16'h0000);
+    io_read8(tl(1), b);
+    io_write(tl(0), 16'h0055);
+    check("chip reset keeps IMR1", dut.tl_int, 1);
+    io_read8(tl(1), b);
+    io_write(tl(1), 16'h0000);
 
     // ---- 8292 ----
-    io_read8(CTL1, b); check("8292 status idle", b, 8'h20);
-    io_read8(CTL0, b); check("8292 data", b, 8'h00);
-    io_write(CTL1, 16'h00F5);
-    io_read8(CTL1, b); check("8292 TCI after a command", b, 8'h60);
-    io_read8(CTL1, b); check("8292 TCI held", b, 8'h60);
+    io_read8(CTL1, b); check("8292 status: SRQ from the rsv above", b, 8'h20);
+    ctl_wr(1, 8'h2B);                              // IACK SRQ
+    io_read8(CTL1, b); check("8292 status idle", b, 8'h00);
+    io_read8(CTL0, b); check("8292 output buffer", b, 8'h00);
+    io_write(CTL1, 16'h00E6);                      // RCST
+    io_read8(CTL1, b); check("IBF while busy", b, 8'h02);
+    us_wait(101);
+    io_read8(CTL1, b); check("OBF", b, 8'h01);
+    check("TCI pin masked", dut.u_gpib.ctl_tci, 0);
+    io_read8(CTL0, b); check("controller status CACS, SYC", b, 8'h48);
+    io_read8(CTL1, b); check("OBF cleared by the read", b, 8'h00);
+    ctl_rd(8'hE7, b); check("bus status ATN, SYC", b, 8'h0A);
+    ctl_wr(0, 8'hA0);                              // interrupt mask: TCI
+    ctl_rd(8'hE5, b); check("interrupt mask", b, 8'hA0);
+    check("TCI pin", dut.u_gpib.ctl_tci, 1);
+    io_write(CTL1, 16'h00F6);                      // GTSB
+    check("TCI drops at a command", dut.u_gpib.ctl_tci, 0);
+    us_wait(101);
+    check("TCI after GTSB", dut.u_gpib.ctl_tci, 1);
+    ctl_rd(8'hE6, b); check("controller status CSBS", b, 8'h88);
+    ctl_rd(8'hE7, b); check("bus status ATN off", b, 8'h08);
+    ctl_wr(1, 8'hFD);                              // TCSY
+    ctl_rd(8'hE6, b); check("TCSY: CACS", b, 8'h48);
+    ctl_wr(1, 8'hF8);                              // SREM
+    ctl_rd(8'hE7, b); check("REN", b, 8'h8A);
+    ctl_wr(1, 8'hF7);                              // SLOC
+    ctl_rd(8'hE7, b); check("REN off", b, 8'h0A);
+    ctl_wr(1, 8'hF1);                              // GIDL
+    ctl_rd(8'hE6, b); check("GIDL: CIDS", b, 8'h08);
+    io_write(CTL1, 16'h00FC);                      // TCAS, not in standby
+    us_wait(101);
+    check("TCAS ignored, no TCI", dut.u_gpib.ctl_tci, 0);
+    ctl_wr(1, 8'hFA);                              // TCNTR
+    check("TCNTR: TCI", dut.u_gpib.ctl_tci, 1);
+    ctl_rd(8'hE6, b); check("TCNTR: CACS", b, 8'h48);
+
+    // Standby time out: TOUT2 after 2 x 113 us without EOI.
+    ctl_wr(1, 8'hE1);                              // WTOUT
+    ctl_wr(0, 8'h02);
+    ctl_wr(1, 8'hF6);
+    us_wait(230);
+    ctl_rd(8'hE4, b); check("error flag TOUT2", b, 8'h02);
+    ctl_rd(8'hE9, b); check("time out status: wrapped, one count on", b, 8'hFF);
+    io_read8(CTL1, b); check("TOUT2 masked: no ERR", b, 8'h00);
+    ctl_wr(1, 8'hF3);                              // RSTI
+    ctl_rd(8'hE4, b); check("RSTI clears error flags", b, 8'h00);
+    ctl_wr(0, 8'h02);                              // error mask TOUT2
+    ctl_rd(8'hEA, b); check("error mask", b, 8'h02);
+    ctl_wr(0, 8'hE0);                              // interrupt mask: SPI TCI
+    ctl_wr(1, 8'hFD);
+    ctl_wr(1, 8'hF6);
+    us_wait(230);
+    io_read8(CTL1, b); check("ERR", b, 8'h40);
+    check("SPI on ERR", dut.u_gpib.ctl_spi, 1);
+    ctl_wr(1, 8'h4B);                              // IACK ERR
+    io_read8(CTL1, b); check("IACK clears ERR", b, 8'h00);
+    check("SPI drops", dut.u_gpib.ctl_spi, 0);
+    ctl_wr(1, 8'hF3);
+    ctl_wr(1, 8'hFD);
+
+    // SRQ from the 8291A's rsv.
+    io_write(tl(3), 16'h0040);
+    io_read8(CTL1, b); check("SRQ", b, 8'h20);
+    ctl_rd(8'hE7, b); check("bus status SRQ", b, 8'h0B);
+    io_write(tl(3), 16'h0000);
+    ctl_wr(1, 8'h2B);                              // IACK SRQ
+    io_read8(CTL1, b); check("IACK clears SRQ", b, 8'h00);
+
+    // RST: pins pulse, IBF held through IFC.
+    io_write(CTL1, 16'h00F2);
+    us_wait(105);
+    check("RST pulses TCI", dut.u_gpib.ctl_tci, 1);
+    check("RST pulses SPI", dut.u_gpib.ctl_spi, 1);
+    us_wait(20);
+    check("pulse over", dut.u_gpib.ctl_tci, 0);
+    io_read8(CTL1, b); check("IBF through IFC", b, 8'h02);
+    us_wait(80);
+    io_read8(CTL1, b); check("RST done", b, 8'h00);
+    ctl_rd(8'hE5, b); check("RST clears the interrupt mask", b, 8'h00);
+    ctl_rd(8'hE6, b); check("RST: CACS", b, 8'h48);
+
+    // PCOS IEEE.SAV start: probe IBF, RST, GTSB, 8291A in ton, BO.
+    io_read8(CTL1, b); check("probe IBF clear", b[1], 0);
+    io_write(CTL1, 16'h00F2);
+    do io_read8(CTL1, b); while (b[1]);
+    io_write(CTL1, 16'h00F6);
+    io_write(tl(5), 16'h0000);
+    io_write(tl(5), 16'h0002);
+    io_read8(tl(1), b); check("8291A, not 8291", b[1], 0);
+    io_write(tl(6), 16'h0060);
+    io_write(tl(6), 16'h00E0);
+    io_write(tl(4), 16'h0080);
+    io_write(tl(5), 16'h0024);
+    io_write(tl(1), 16'h0000);
+    io_write(tl(2), 16'h0000);
+    io_write(tl(5), 16'h0000);
+    io_read8(tl(1), b); check("driver BO wait", b[1], 1);
+    do io_read8(CTL1, b); while (b[1]);
+    ctl_wr(0, 8'h00);
 
     // ---- cascade: master as the ROM sets it, slave id 1, vector base 0x40 ----
     io_write(16'h0140, 16'h0022);
@@ -134,9 +278,10 @@ module tb_ieee;
     io_write(SPIC1, 16'h01FA);                     // slave: IR1 only
     io_read(SPIC1, w); check("slave IMR readback", w, 16'hFFFB);
 
-    // A new command: TCI falls, rises at the end -> IR1 -> COMVI1 -> master IR1.
-    io_write(CTL1, 16'h00F5);
-    clocks(4);
+    // TCI unmasked; SREM: TCI falls, rises at the end -> IR1 -> COMVI1 -> master IR1.
+    ctl_wr(0, 8'hA0);
+    io_write(CTL1, 16'h00F8);
+    us_wait(101);
     check("slave INT on TCI", comvi1, 1);
     check("master INT", pic_int, 1);
     inta_cycle(id, lw);
@@ -154,8 +299,8 @@ module tb_ieee;
 
     // Card out: no request reaches the master.
     en = 1'b0;
-    io_write(CTL1, 16'h00F5);
-    clocks(4);
+    io_write(CTL1, 16'h00F8);
+    us_wait(101);
     check("no COMVI1 with the card out", comvi1, 0);
 
     finish();

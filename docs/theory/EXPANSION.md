@@ -51,17 +51,91 @@ OSD and holds CTS/DSR asserted ([PERIPHERALS.md](PERIPHERALS.md)).
    0x1A0/0x1A2         8259              cs16     D1-D8
 ```
 
-`m20_gpib` is the two chips at register level on an empty bus: no device
-ever answers, so nothing moves; the registers hold, read back and
-interrupt as the header of `m20_gpib.sv` tabulates (ISR1 ERR sets on each
-data-out write since no listener holds NRFD/NDAC; address status follows
-the address mode; auxiliary command 0x02 resets; the 8292 TCI clears
-while a command is written and sets at its end; SYC = 1). Writes commit
-at `io_wr_end`. Slave 8259 inputs: IR1 8292 TCI, IR2 SPI, IR3 8291A INT,
-IR4 8292 input buffer empty (`~ibf`), IR5 OBF. `comvi1 = en & irq`.
+`m20_gpib` is the two chips at register level on an empty bus: no other
+device is attached, so a byte sent finds no acceptor and nothing is ever
+received. Only the card's own lines move: ATN, IFC and REN from the
+8292, SRQ from the 8291A's rsv. The SYC jumper is at 1, system
+controller [HW1 2-81]. Writes commit at `io_wr_end`; read side effects
+happen at `io_rd_end`.
 
-The card exists so that software probing for it (PCOS device checks,
-the ROM) finds a quiet, correctly registered card; it carries no bus.
+Sources:
+
+| tag | document |
+|---|---|
+| 8291A | Intel 8291A GPIB Talker/Listener data sheet, 205248-002, Nov 1986: Fig. 5, Table 4, pp. 3-8..3-17, start-up p. 3-21..3-22 |
+| SBX | Intel iSBX 488 GPIB Multimodule Board Hardware Reference Manual, 143154-001, Jun 1981, §3-13..3-28 (8292 registers and commands), pp. 3-10..3-19 |
+| 8292 | Intel MCS-48 Family User's Manual, 8292 data sheet, pp. 9-106..9-107 (pins) |
+| HW1 | Olivetti L1 M20 Hardware Architecture and Function, 4100630 W, pp. 2-78..2-81 (Fig. 2-46..2-48) |
+| PCOS | PCOS System Programmer's Guide 3.0, ch. 15; the IEEE.SAV code on the PCOS 3.0e disk |
+
+### 8291A
+
+| RS | read | write |
+|---|---|---|
+| 0 | data in | data out |
+| 1 | ISR1 `CPT APT GET END DEC ERR BO BI`, cleared by the read | IMR1, same bits |
+| 2 | ISR2 `INT SPAS LLO REM SPC LLOC REMC ADSC` | IMR2 `0 0 DMAO DMAI SPC LLOC REMC ADSC` |
+| 3 | serial poll status `S8 SRQS S6-S1` | serial poll mode `S8 rsv S6-S1` |
+| 4 | address status `ton lon EOI LPAS TPAS LA TA MJMN` | address mode `ton lon 0 0 0 0 ADM1 ADM0` |
+| 5 | command pass-through | auxiliary mode `CNT2-0 COM4-0` |
+| 6 | address 0 `INT DT0 DL0 AD5-1-0` | address 0/1 `ARS DT DL AD5-1` |
+| 7 | address 1 `X DT1 DL1 AD5-1-1` | EOS |
+
+[8291A Fig. 5]. Behaviour on the empty bus:
+
+| item | model | source |
+|---|---|---|
+| chip reset (aux 0x02), RESET | holds the initialisation (pon) state; clears ISR1/2, serial poll mode, aux A/B, ist, EOI; Nf = 8. IMRs, addresses and address mode stay | 8291A p. 3-17 |
+| aux 0x08 pon | holds pon, nothing cleared but the interrupt status | 8291A p. 3-14 |
+| aux 0x00 immediate pon | releases pon, interrupt status cleared | 8291A p. 3-14 |
+| ton (0x80), released | TACS: TA = 1 (address status 0x82), BO sets at once, also with ATN true | 8291A pp. 3-12, 3-22 |
+| lon (0x40), released | LA = 1 (0x44); nothing arrives | 8291A p. 3-13 |
+| ton + lon (0xC0) | talks to itself: a data-out byte lands in data in with BI; BO after data in is read and T1 | 8291A p. 3-12 |
+| data out in TACS | ERR (`nba TACS DAC RFD`: no acceptor), BO again after T1 = 2 Nf / 4 MHz | 8291A pp. 3-10, 3-15 |
+| data out not talking | ignored | 8291A Table 4 |
+| BO, BI cleared | by the ISR1 read, a data-out write / data-in read, pon, leaving TACS | 8291A p. 3-9 |
+| serial poll status D6 | SRQS = rsv outside pon; nobody polls | 8291A p. 3-11 |
+| command pass-through | the DIO lines: 0x00 | 8291A p. 3-13 |
+| EOI, LPAS, TPAS, MJMN, ISR2 D6-D0 | 0: no END, no addressing, no remote | 8291A p. 3-12 |
+| INT | OR of enabled ISR1 bits; ISR2 D7 and address 0 D7 copy it; aux B3 inverts the pin | 8291A pp. 3-11, 3-16 |
+| parallel poll (8292 EXPP, lon) | data in = the 8291A's own response (lpe line if sense = ist), BI | 8291A p. 3-16, SBX 3-15 |
+
+### 8292
+
+| A0 | read | write |
+|---|---|---|
+| 1 | interrupt status `SYC ERR SRQ EV X IFCR IBF OBF` | command field `1 1 1 OP C C C C`; IACK `SYC ERR SRQ EV 1 IFCR 1 1` |
+| 0 | output buffer | interrupt mask `1 SPI TCI SYC OBFI IBFI 0 SRQ`, error mask `0 0 USER 0 0 TOUT3 TOUT2 TOUT1`, or the value after WTOUT/WEVC |
+
+Registers read through a utility command (TCI, then OBF): error flag
+`X X USER X X TOUT3 TOUT2 TOUT1` (E4), controller status `CSBS CA X X
+SYCS IFC REN SRQ` (E6), bus status `REN DAV EOI X SYC IFC ATN SRQ` (E7),
+event counter (E3), time out (E9), interrupt mask (E5), error mask (EA)
+[SBX Table 3-6, §3-14..3-24].
+
+| item | model | source |
+|---|---|---|
+| RESET, RST (F2) | pins high 17.5 us; interrupt status, masks, error flag, time out and event counter cleared; IFC 100 us, then CACS (ATN). RST holds IBF until then, no TCI | SBX 3-15, 8291A p. 3-21 |
+| a write | IBF for 100 us (the shortest TCI-low time), then acts; a command write drops TCI | SBX 3-11, Table 3-7 note 2 |
+| TCI set | GIDL (from CACS), GTSB/GSEC (as CIC), SLOC, SREM, TCNTR (from CIDS), TCAS/TCSY (from CSBS), ABORT (when not CIC, after IFC), E3-E7, E9, EA | SBX 3-15..3-17, Table 3-7 |
+| no TCI | SPCNI, RST, RSTI, EXPP, STCNI, IACK, WTOUT, WEVC, ignored commands | SBX Table 3-7 |
+| TCNTR, TCSY | ATN / DAV are already false: take control at once; time out loaded | SBX 3-13, 3-16 |
+| standby (GTSB, GSEC) | TOUT2 counts 113 us a unit from the time out register (0 = 256); no EOI ever comes, so TOUT2 sets at zero and the count wraps to 256 | SBX 3-14 |
+| ERR | an error flag sets ERR when its error mask bit is 1 | SBX 3-11, 3-14, Fig. 3-5 |
+| SRQ | set while the 8292 is CIC and the 8291A's rsv drives SRQ | 8292 p. 9-107, 8291A p. 3-11 |
+| SYC, IFCR, EV | 0: fixed jumper, system controller, no COUNT edges | SBX 3-11 |
+| IACK | clears the status bits written as 1 (still-true SRQ sets again) | SBX 3-17 |
+| RSTI | clears ERR, SRQ, the error flags, stops TOUT2 | SBX 3-15 |
+| pins | TCI = TCI & mask D5, SPI = mask D6 & (ERR or SRQ & mask D0), OBFI = OBF & mask D3, IBFI = IBF empty & mask D2 | SBX 3-11, 3-19 |
+
+Slave 8259 inputs [HW1 2-79, Fig. 2-48]: IR1 TCI, IR2 SPI, IR3 8291A
+INT through an inverter, IR4 IBFI through an inverter, IR5 OBFI.
+`comvi1 = en & irq`.
+
+PCOS's IEEE.SAV finds the card when 8292 IBF reads 0, sends RST and
+GTSB, tells the 8291A from the 8291 by BO after reset, puts it in ton
+and spins on BO, then waits for each 8292 command's TCI interrupt
+(IR1); its SPI handler acknowledges with `status | 0x0B`.
 
 ## 4. Slave 8259 (`m20_xpic`)
 
@@ -171,7 +245,11 @@ when the sequencer decodes) and one M10K; its multiply is built in logic.
 |---|---|
 | Twin card 8253 CLK taken as the mainboard's `ce_pit` | the card's oscillator and 74LS163 divide are assumed to give the same 1.23 MHz |
 | Modem status bits D4/D6 = 1, D5/D7 = 0 | the RTL's constant; not checked with software |
-| IEEE-488 register behaviour on an empty bus | derived from the 8291A/8292 data sheets for the no-handshake case |
+| IEEE-488 8292 timing | 100 us for every write (the data sheet gives 100-525 us per command); TOUT2 113 us a count (6 MHz crystal; the card's is not documented) |
+| 8291A T1 on the 4 MHz bus clock | the card's 8291A clock is taken as the bus `CLK` (4 MHz) |
+| 8292 GSEC TCI | SBX's text says TCI, its Table 3-7 says none; the text is used |
+| 8292 status D3, undefined (X) bits | read 0; interrupt and error mask read back as written |
+| 8292 event counter after reset | 0 (SBX); the 8291A data sheet says 255 |
 | Slave ICW3 numbers 1 and 7 | what the ROM programs; `m20_cascade` hard-codes them |
 | Sound card 0x43 read D7-D2 = 1 | the 74HCT245 drives them from the idle AY bus; undefined on the board |
 | Sound card B left, C right | jack contacts not labelled |
@@ -186,7 +264,7 @@ when the sequencer decodes) and one M10K; its multiply is built in logic.
 |---|---|
 | `tb/exp/tb_twin.sv` | `m20_twin` with the mainboard 8259 as master: decode (ports, mirrors, nothing elsewhere or with the card out), modem status, the 8253 baud timer, a byte from channel A to B over a crossed cable at 9615 baud, channel B's RxRDY vectoring through the slave on IR7 |
 | `tb/exp/tb_twintest.sv` | TWINTEST's register sequence on the twin card, U131 and the UART routing: banners and echoes at 9615 baud on M, A and B as the OSD port moves, slave IRR and poll (0x81/0x83 transmitters, 0x80/0x82 receivers), the master kept quiet by its IMR; one acknowledge before set-up, as under PCOS |
-| `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers on an empty bus, the slave vectoring through IR1 |
+| `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers and commands on an empty bus (TACS and ERR, talking to itself, pon, chip reset, utility reads, controller states, TOUT2, IACK, SRQ from rsv, RST), the PCOS IEEE.SAV start-up, the slave vectoring through IR1 |
 | `tb/exp/tb_sound.sv` | `m20_sound` on the I/O bus: decode, register read-back masks, I/O ports, deselect, tone period (TP 200, 0x234, 1, 0), envelope step timing (shape 0x0D) and sawtooth period (0x08), the stereo mix |
 | `tb/exp/tb_speech.sv` | `m20_speech` on the I/O bus: decode (0x41 only, nothing with the card out); without a ROM, LRQ drops on a write, reasserts within a noise period, a write while busy is dropped, output silent; with a synthetic ROM (`sp0256_test.hex`, every load/delta opcode, SETMODE, JMP, JSR/RTS, PAUSE, interpolation, noise) three allophones written by polling D0, LRQ held while one plays, and 2100 samples equal to a C model of MAME's algorithm |
 | `tb/exp/tb_sp0256.sv` | `m20_sp0256` on the real `al2.bin` (`make AL2=<file>`, skipped without it) against a sample-stepped copy of MAME's sequencer and filter: "daisy bell" (177 allophones written as soon as LRQ is up) every take time and the hash of 173306 samples; "scott was here" written 1000 samples after each LRQ, so the chip halts and rings between allophones |
