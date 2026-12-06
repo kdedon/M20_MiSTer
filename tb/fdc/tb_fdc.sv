@@ -18,8 +18,12 @@
 //     dirty unit back; the file is re-read from disk and compared.
 //   write track: MFM format of cylinder 4 side 1 (image file), FM format
 //     of T0S0 (slot 1); sectors read back, the file checked.
+//   force interrupt during Write Sector / Write Track: written part kept;
+//     write protect tested after the 30 ms head load delay; disk_stream
+//     block count below 512 MB.
 //   geometry: 640K cylinder 79 side 1; 160K single sided (side 1 RNF),
-//     write protect.
+//     write protect.  Medium change during Write Sector (data phase and
+//     block job) and Write Track: NOT READY abort, no image writes.
 //   PC 360K: MFM 512 B on T0S0 and cylinder 39 side 1, a 9-sector multi
 //     read then RNF, read address size code 2, sector write, 9 x 512 format.
 `timescale 1ns/1ps
@@ -421,6 +425,31 @@ module tb_fdc;
     end
   endtask
 
+  // data phase of a write: n bytes, then until the drive has taken the last
+  // (DRQ again); the command is left running
+  task automatic write_part(input logic [7:0] c, input int len, input bit trk, output logic [7:0] s);
+    int n = 0;
+    io_write(R_CMD, c);
+    forever begin
+      io_read(R_CMD, s);
+      if (!s[0]) return;
+      if (s[1]) begin
+        if (n == len) return;
+        io_write(R_DAT, trk ? fstream[n] : wbuf[n]);
+        n++;
+      end
+    end
+  endtask
+  // poll to the end of a command, counting DRQs it raised
+  task automatic finish(output int n, output logic [7:0] s);
+    n = 0;
+    forever begin
+      io_read(R_CMD, s);
+      if (!s[0]) break;
+      if (s[1]) begin io_write(R_DAT, 8'h4E); n++; end
+    end
+  endtask
+
   task automatic flush_wait;
     // a different unit's request makes disk_stream write the dirty one back
     int t = 0;
@@ -436,6 +465,19 @@ module tb_fdc;
     $fclose(fd);
     check(r == IMG0_SZ, $sformatf("file re-read %0d bytes", r));
   endtask
+
+  // a medium change in slot 1 while disk_stream takes a written block
+  bit chg_arm = 1'b0;
+  initial begin : changer
+    forever begin
+      wait (chg_arm);
+      wait (f_wr[1]);
+      wait (d_ack[1]);
+      for (int i = 0; i < IMG1_MX; i++) img1[i] = pat1(i) ^ 8'h33;
+      mount(1, 655360, 1'b0);
+      chg_arm = 1'b0;
+    end
+  end
 
   // ---- test sequence --------------------------------------------------------------------
   initial begin : main
@@ -660,6 +702,65 @@ module tb_fdc;
       check(diffs == 0, $sformatf("file: %0d bytes changed outside the writes", diffs));
     end
 
+    // ---- force interrupt during writes: what was written stays ---------------------------
+    $display("[%0d] force interrupt during writes", cyc);
+    seek(3, 8'h18, s);
+    for (int i = 0; i < 256; i++) wbuf[i] = 8'(i * 3 + 11);
+    io_write(R_SEC, 8'd7);
+    write_part(8'hA8, 100, 1'b0, s);
+    check(s[0], "write sector still running at D0");
+    io_write(R_CMD, 8'hD0);
+    io_read(R_CMD, s);
+    check(!s[0] && !s[1], $sformatf("D0 during write sector: %02h", s));
+    cmd_read(8'h88, n, s);                              // queued behind the write-back
+    check(n == 256 && s == 8'h00, $sformatf("sector after D0: %0d %02h", n, s));
+    for (int i = 0; i < 256; i++)
+      check(rbuf[i] == ((i < 100) ? wbuf[i] : orig0[off0(3, 0, 7) + i]),
+            $sformatf("sector after D0 byte %0d: %02h", i, rbuf[i]));
+    // write track cut after half the stream: whole sectors before it formatted
+    seek(6, 8'h18, s);
+    build_mfm(6, 0);
+    write_part(8'hF0, flen / 2, 1'b1, s);
+    check(s[0], "write track still running at D0");
+    io_write(R_CMD, 8'hD0);
+    io_read(R_CMD, s);
+    check(!s[0], $sformatf("D0 during write track: %02h", s));
+    for (int p = 0; p < 16; p++) begin
+      automatic int sc = phys_sec(p), d0 = 146 + p * 370 + 59;
+      io_write(R_SEC, 8'(sc));
+      cmd_read(8'h88, n, s);
+      check(n == 256 && s == 8'h00, $sformatf("track after D0 sector %0d: %0d %02h", sc, n, s));
+      if (d0 + 258 < flen / 2 || d0 > flen / 2 + 2)
+        for (int i = 0; i < 256; i++)
+          if (rbuf[i] != ((d0 + 258 < flen / 2) ? fmt_pat(sc, i) : orig0[off0(6, 0, sc) + i])) begin
+            check(1'b0, $sformatf("track after D0 sector %0d byte %0d", sc, i)); break;
+          end
+    end
+
+    flush_wait();
+    reread_file();
+    for (int i = 0; i < 256; i++)
+      check(fchk[off0(3, 0, 7) + i] == ((i < 100) ? wbuf[i] : orig0[off0(3, 0, 7) + i]), "file: sector after D0");
+
+    // ---- write protect: tested after the head load delay ------------------------------
+    mount(0, IMG0_SZ, 1'b1);
+    t0 = cyc;
+    cmd_write(8'hAC, 256, n, s);                        // E: 30 ms
+    check(n == 0 && s[6] && !s[0], $sformatf("write protected with E: %0d %02h", n, s));
+    check(cyc - t0 > 29000 * CE_DIV, $sformatf("WP after %0d clocks", cyc - t0));
+    t0 = cyc;
+    build_mfm(6, 0);
+    write_track(8'hF4, n, s);
+    check(n == 0 && s[6] && !s[0], $sformatf("write track protected: %0d %02h", n, s));
+    check(cyc - t0 > 29000 * CE_DIV, $sformatf("write track WP after %0d clocks", cyc - t0));
+    mount(0, IMG0_SZ, 1'b0);
+
+    // ---- disk_stream block count saturates just below 512 MB ----------------------------
+    mount(1, 32'h1FFF_FF9C, 1'b0);
+    check(u_ds.nblk_q[1] == 20'hFFFFF, $sformatf("512 MB - 100: %05h blocks", u_ds.nblk_q[1]));
+    mount(1, 1000, 1'b0);
+    check(u_ds.nblk_q[1] == 20'd2, $sformatf("1000 bytes: %0d blocks", u_ds.nblk_q[1]));
+
     // ---- slot 1: 640K -------------------------------------------------------------------
     $display("[%0d] geometry", cyc);
     mount(1, 655360, 1'b0);
@@ -696,6 +797,57 @@ module tb_fdc;
         if (img1[(sc - 1) * 256 + i] != ((i < 128) ? fmt_pat(sc, i) : pat1((sc - 1) * 256 + i))) begin
           check(1'b0, $sformatf("FM image sector %0d byte %0d", sc, i)); break;
         end
+
+    // ---- medium change during a write: aborted, nothing reaches the new image ---------
+    $display("[%0d] medium change during writes", cyc);
+    begin
+      int hw0;
+      flush_wait();
+      hw0 = hps_writes;
+      // data phase
+      for (int i = 0; i < 256; i++) wbuf[i] = 8'hC5;
+      io_write(R_SEC, 8'd3);
+      write_part(8'hA8, 100, 1'b0, s);
+      for (int i = 0; i < IMG1_MX; i++) img1[i] = pat1(i) ^ 8'hFF;
+      mount(1, 655360, 1'b0);
+      check(intrq, "INTRQ after the medium change");
+      finish(n, s);
+      check(s[7] && !s[0] && n == 0, $sformatf("write sector after change: %0d %02h", n, s));
+      cmd_read(8'h88, n, s);
+      check(n == 256 && s == 8'h00, $sformatf("read after change: %0d %02h", n, s));
+      for (int i = 0; i < 256; i++) check(rbuf[i] == (pat1(((5 * 2) * 16 + 2) * 256 + i) ^ 8'hFF), "new medium sector");
+      // the block job: the change lands while disk_stream takes the sector
+      chg_arm = 1'b1;
+      io_write(R_SEC, 8'd4);
+      cmd_write(8'hA8, 256, n, s);
+      check(n == 256 && s[7], $sformatf("write sector, change during its block: %0d %02h", n, s));
+      wait (!chg_arm);
+      // write track
+      build_mfm(5, 0);
+      write_part(8'hF0, 1500, 1'b1, s);
+      for (int i = 0; i < IMG1_MX; i++) img1[i] = pat1(i) ^ 8'h66;
+      mount(1, 655360, 1'b0);
+      finish(n, s);
+      check(s[7] && !s[0] && n == 0, $sformatf("write track after change: %0d %02h", n, s));
+      io_write(R_SEC, 8'd3);
+      cmd_read(8'h88, n, s);
+      check(s == 8'h00, $sformatf("NOT READY cleared by the next command: %02h", s));
+      for (int i = 0; i < 256; i++) check(rbuf[i] == (pat1(((5 * 2) * 16 + 2) * 256 + i) ^ 8'h66), "new medium after write track");
+      seek(20, 8'h18, s);
+      cmd_read(8'h88, n, s);
+      flush_wait();
+      check(hps_writes == hw0, $sformatf("%0d image writes after medium changes", hps_writes - hw0));
+      for (int i = 0; i < IMG1_MX; i++)
+        if (img1[i] != (pat1(i) ^ 8'h66)) begin check(1'b0, $sformatf("new image byte %0d", i)); break; end
+      // a change raises the ready-transition interrupts
+      io_write(R_CMD, 8'hD2);
+      @(posedge clk);
+      check(!intrq, "D2 waits");
+      mount(1, 655360, 1'b0);
+      check(intrq, "D2: interrupt on a medium change");
+      io_write(R_CMD, 8'hD0);
+      for (int i = 0; i < IMG1_MX; i++) img1[i] = pat1(i);
+    end
 
     // ---- slot 1: 160K single sided, write protected -----------------------------------
     mount(1, 143360, 1'b1);
