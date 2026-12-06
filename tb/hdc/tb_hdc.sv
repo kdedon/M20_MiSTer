@@ -6,7 +6,8 @@
 //
 // Phases: card absent while nothing is mounted (reads 0xFFFF); status
 // after mount; read both halves of a block; write then read back (the
-// block's other half untouched); format of an odd and an even track start
+// block's other half untouched); task file changed while the buffer fills
+// (the address at buffer full is written); format of an odd and an even track start
 // (neighbouring sectors kept); ID not found (sector 33, head 6, cylinder
 // 180, size code 1, format head 6); not ready -> aborted; reads while busy
 // return status; write to the read-only drive -> aborted; INTRQ; eject.
@@ -40,7 +41,7 @@ module tb_hdc;
     .cs_fdc(), .cs_latch(), .cs_crtc(), .cs_ppi(), .cs_kbd(), .cs_ser(), .cs_pit(), .cs_pic(), .cs_pal(),
     .fdc_rdata(8'h00), .latch_rdata(8'h00), .crtc_rdata(8'h00), .ppi_rdata(8'h00),
     .kbd_rdata(8'h00), .ser_rdata(8'h00), .pit_rdata(8'h00), .pic_rdata(16'h0000),
-    .cs_exp(cs_exp), .exp_rdata(exp_rdata), .rdata(rdata)
+    .cs_exp(cs_exp), .exp_rdata(exp_rdata), .cs_exp16(1'b0), .exp_rdata16(16'h0000), .rdata(rdata)
   );
 
   logic [3:0]        img_mounted = '0;
@@ -323,6 +324,31 @@ module tb_hdc;
       check_sector(c, h, sec ^ 1, "neighbour");
       check_sector(c, h, sec + 1, "neighbour");
     end
+
+    // ---- task file changed while the buffer fills: the address at buffer full counts ----
+    for (int k = 0; k < 2; k++) begin
+      automatic int sec0 = 4 + k, sec1 = 7 - k;   // even -> odd half, then odd -> even
+      c = 40 + 2 * k; h = 2;
+      for (int i = 0; i < 256; i++) begin buf_q[i] = 8'($urandom); ref2[off2(c + 1, h + 1, sec1) + i] = buf_q[i]; end
+      task_file(0, c, h, sec0);
+      io_write(R_CMD, 8'h30);
+      for (int i = 0; i < 128; i++) io_write(R_DATA, buf_q[i]);
+      task_file(0, c + 1, h + 1, sec1);
+      for (int i = 128; i < 256; i++) io_write(R_DATA, buf_q[i]);
+      wait_idle(s);
+      check(s == (S_RDY | S_SC), $sformatf("moved write %0d: %02h", k, s));
+      check_sector(c + 1, h + 1, sec1, "moved write");
+      check_sector(c + 1, h + 1, sec1 ^ 1, "moved write neighbour");
+      check_sector(c, h, sec0, "moved write origin");
+    end
+    for (int i = 0; i < 256; i++) buf_q[i] = 8'h99;
+    task_file(0, 44, 1, 2);
+    io_write(R_CMD, 8'h30);
+    for (int i = 0; i < 100; i++) io_write(R_DATA, buf_q[i]);
+    io_write(R_SEC, 8'd33);                      // invalid by buffer full
+    for (int i = 100; i < 256; i++) io_write(R_DATA, buf_q[i]);
+    wait_idle(s);  expect_err(s, 8'h10, "write moved to sector 33");
+    check_sector(44, 1, 2, "write moved to sector 33: origin");
 
     // ---- format: odd (cyl 20 head 1) and even (cyl 21 head 2) track starts -------------
     format_track(20, 1);
