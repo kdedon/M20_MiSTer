@@ -41,7 +41,7 @@ module tb_kbd_loop;
   );
 
   m20_kbd u_kbd (
-    .clk (clk), .rst_n (rst_n), .ps2_key (ps2_key), .kbd_layout (layout),
+    .clk (clk), .rst_n (rst_n), .ps2_key (ps2_key), .osd_active (1'b0), .kbd_layout (layout),
     .kbd_txd (m20_txd), .kbd_rxd (kbd_line), .beep (beep), .kbd_overflow (overflow)
   );
 

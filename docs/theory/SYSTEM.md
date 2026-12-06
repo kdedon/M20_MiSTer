@@ -36,22 +36,25 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | 11:8 | Keyboard | `kbd_layout` national code: US 4, UK 3, Italian 0, German 1, French 2, Spanish 5, Portuguese 6, Swedish/Finnish 7, Danish 8, Norwegian 11, Swiss French 13, Swiss German 14 |
 | 12 | IEEE-488 card | `cfg_ieee` |
 | 13 | Twin RS-232 card | `cfg_twin` |
-| 15:14 | Serial port | `ser_sel`: UART on the mainboard, twin A or twin B |
+| 15:14 | Serial port | `ser_sel`: UART on the mainboard, twin A or twin B (3, only from an old settings file, acts as 0) |
 | 16 | APB 8086 card | `cfg_apb` |
 | 17 | Sound card | `cfg_sound` |
+| 18 | Speech card | `cfg_speech` |
 | 122:121 | Aspect ratio | `VIDEO_ARX/ARY` |
+| 124:123 | Scale | `video_freak` `SCALE`: normal, V-integer, narrower or wider HV-integer |
 
 `S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); `F1`
 (index 1) loads a boot ROM, `F2` (index 2) the extension sockets, `F3`
-(index 3) the APB image. `v,8` names the settings file `M20_v8.CFG`.
+(index 3) the APB image, `F4` (index 4) the SP0256-AL2 ROM. `v,9` names
+the settings file `M20_v9.CFG`.
 
 `status_menumask` bit 0 (`~&rom_loaded`) disables Boot ROM unless both
 slots hold an image; bit 1 (`rom_boot`, the slot the next reset boots)
 shows Self tests for ROM 1.x and Floppy drives for ROM 2.x.
 
 The card and jumper options are read at reset, as the board reads its
-jumpers: `cfg_code`, `cfg_za`, `cfg_spare1`, `cfg_ieee`, `cfg_twin` and
-`cfg_apb` are loaded from `status` only while `rst_n` is Low. The OSD
+jumpers: `cfg_code`, `cfg_za`, `cfg_spare1`, `cfg_ieee`, `cfg_twin`,
+`cfg_apb`, `cfg_sound` and `cfg_speech` are loaded from `status` only while `rst_n` is Low. The OSD
 order is mapped to the hardware configuration code `{BW^COL, 32^128,
 COL4^8}` by a `case`; the default (and undefined codes) is 6, B/W with
 128K cards. `cfg_za` and `cfg_spare1` come from Self tests when `rom_boot`
@@ -107,6 +110,8 @@ Everything in the core is a clock enable from `clk_sys` (table in
 | Load extension ROM | `[5:0] == 2` | `rom_wr`, `rom_ext = 1` | sockets U55-U57/U66-U68, 48 KB (`ioctl_addr[26:16] == 0`) |
 | `boot2.rom` at start | `[7:0] == 0x80` | `apb_ld_we` | APB ROM and microcode, 32 KB window (`ioctl_addr[26:15] == 0`) |
 | Load APB ROM | `[5:0] == 3` | same | same |
+| `boot3.rom` at start | `[7:0] == 0xC0` | `spk_rom_we` (`m20_spk_load`) | SP0256-AL2 mask ROM, 2 KB ([EXPANSION.md](EXPANSION.md)) |
+| Load SP0256-AL2 ROM | `[5:0] == 4` | same | same |
 
 `rom_start` is a one-clock pulse at the rise of `ioctl_download` for a
 ROM index: the boot ROM forgets the previous image's size so that an 8 KB
@@ -253,18 +258,23 @@ stays only in BRAM.
   to the port picked by `ser_sel`; `UART_TXD`, `UART_RTS`, `UART_DTR` come
   from `m20_rs232`. `UART_CTS` and `UART_DSR` are not read: every 8251
   sees CTS and DSR asserted ([PERIPHERALS.md](PERIPHERALS.md)).
-- **Keyboard.** `ps2_key` is copied into `key_q` in `m20_core` only while
-  `osd_active` (`OSD_STATUS`) is Low, so keys typed in the OSD do not
-  reach the machine.
+- **Keyboard.** `ps2_key` and `osd_active` (`OSD_STATUS`) go to
+  `m20_kbd`, which ignores presses and clears its modifiers while the OSD
+  is open: Main forwards no keys then, so a modifier released in the OSD
+  would otherwise stay held. A key still held when the OSD closes needs a
+  re-press. The keyboard's `tog_q` follows the event
+  toggle through reset, so the last event before a reset is not
+  replayed.
 - **Audio.** `beep` (the keyboard unit's 3100 Hz tone) becomes a signed
   16-bit square wave of amplitude 0x1800 on both channels (`AUDIO_S = 1`,
   `AUDIO_MIX = 0`). The sound card's `snd_l`/`snd_r` (0-413) are added,
   shifted left 5 (at most 0x33A0), and the speech card's
-  samples times four, the sum clipped to 16 bits; registered on `clk_sys`, they change at
+  samples times four, summed in 20 bits and clipped to 16; registered on `clk_sys`, they change at
   most every 24 clocks ([EXPANSION.md](EXPANSION.md)).
 - **Video.** `video_mixer` with `LINE_LENGTH = 660`, no HQ2x, no gamma;
   the scandoubler follows `forced_scandoubler` (the 18.75 kHz lines need
-  it on VGA). Aspect: 4:3 or the framework's `[ARC1]`/`[ARC2]`.
+  it on VGA). Aspect: 4:3 or the framework's `[ARC1]`/`[ARC2]`;
+  `video_freak` applies Scale (`status[124:123]`).
 - **LEDs.** `LED_DISK = led_fdd | img_loading | img_wb_busy` where
   `led_fdd = |fdc_ds` (a floppy selected). `LED_USER = ~pll_locked |
   apb_run` (the 8086 owns the bus).

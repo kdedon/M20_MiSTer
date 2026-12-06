@@ -14,11 +14,13 @@ module tb_kbd;
   logic        host_txd = 1'b1;          // M20 -> keyboard
   logic        kbd_rxd;                  // keyboard -> M20
   logic        beep, overflow;
+  logic        osd = 1'b0;
 
   m20_kbd dut (
     .clk          (clk),
     .rst_n        (rst_n),
     .ps2_key      (ps2_key),
+    .osd_active   (osd),
     .kbd_layout   (layout),
     .kbd_txd      (host_txd),
     .kbd_rxd      (kbd_rxd),
@@ -354,6 +356,28 @@ module tb_kbd;
     tap(1'b0, 8'h5D);
     tap(1'b0, 8'h1D);
     expect_bytes("Italian again", '{8'hC2, 8'h1B}, 3);
+
+    // ---- reset with the PS/2 toggle at 1: the last event is not replayed
+    if (ps2_key[10]) key(1'b0, 8'h23, 1'b0);                          // release only
+    key(1'b0, 8'h23, 1'b1);                                           // D
+    check("toggle high before reset", ps2_key[10], 1);
+    expect_bytes("key before reset", '{8'h05}, 2);
+    reset_dut();
+    expect_bytes("no stale key after reset", '{}, 2);
+    tap(1'b0, 8'h4B);                                                 // L
+    expect_bytes("next key after reset", '{8'h0D}, 2);
+
+    // ---- OSD: Main sends no events while it is open, so Shift released
+    // there gives no event; it must not stay held after the OSD closes.
+    key(1'b0, 8'h12, 1'b1);                                           // LShift down
+    osd <= 1'b1;
+    clocks(2000);                                                     // LShift up: no event
+    expect_bytes("nothing while the OSD is open", '{}, 2);
+    osd <= 1'b0;
+    clocks(10);
+    expect_bytes("nothing when the OSD closes", '{}, 2);
+    tap(1'b0, 8'h1C);                                                 // a, unshifted 0x02
+    expect_bytes("Shift released in the OSD", '{8'h02}, 2);
 
     finish();
   end

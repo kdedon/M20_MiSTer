@@ -250,6 +250,33 @@ module tb_i8251;
     ctl(8'h37);
     status(s);
     check("ER clears OE", s[5:3], 3'b000);
+    // A data read in the clock the next char completes is not an overrun.
+    send_frame(8'h33, 1'b1, 1'b0, 1'b1);
+    fork
+      send_frame(8'h44, 1'b1, 1'b0, 1'b1);
+      begin
+        // inline waits: send_frame runs beside this
+        repeat (10 * 16 * TC) @(posedge clk);   // into the parity bit
+        io_addr <= DAT;
+        bus_on  <= 1'b1;
+        repeat (12) @(posedge clk);
+        io_rd <= 1'b1;
+        // End the read at the falling edge inside the rx_done clock.
+        do @(negedge clk); while (!dut.rx_done);
+        io_rd     = 1'b0;
+        bus_on    = 1'b0;
+        io_rd_end = 1'b1;
+        b = rdata;
+        @(negedge clk);
+        io_rd_end = 1'b0;
+      end
+    join
+    check("read beside rx_done gets the old char", b, 8'h33);
+    status(s);
+    check("no OE when the old char was read", s[4], 0);
+    check("RxRDY for the new char", s[1], 1);
+    io_read8(DAT, b);
+    check("new char", b, 8'h44);
 
     // ---- break detect: line low for more than two frames
     $display("[%0t] break detect: line low for more than two frames", $time);
