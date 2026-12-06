@@ -396,12 +396,13 @@ m20_core u_core (
 
 // Keyboard buzzer (8048 P27): m20_kbd toggles beep at 3100 Hz during a bell.
 // Signed mix: buzzer 0x1800, sound card up to 0x33A0, speech x4 (the
-// card's own amplifier makes up the chip's low level), clipped to 16 bits.
-wire signed [17:0] mix_c = (beep ? 18'sh01800 : 18'sh00000) + ($signed({{2{speech[15]}}, speech}) <<< 2);
-wire signed [17:0] mix_l = mix_c + $signed({3'b000, snd_l, 5'd0});
-wire signed [17:0] mix_r = mix_c + $signed({3'b000, snd_r, 5'd0});
-function automatic [15:0] clip16(input signed [17:0] v);
-	clip16 = (v > 18'sh07FFF) ? 16'h7FFF : (v < -18'sh08000) ? 16'h8000 : v[15:0];
+// card's own amplifier makes up the chip's low level), summed in 20 bits
+// (full-scale speech plus the rest overflows 18) and clipped to 16.
+wire signed [19:0] mix_c = (beep ? 20'sh01800 : 20'sh00000) + ($signed({{4{speech[15]}}, speech}) <<< 2);
+wire signed [19:0] mix_l = mix_c + $signed({5'b00000, snd_l, 5'd0});
+wire signed [19:0] mix_r = mix_c + $signed({5'b00000, snd_r, 5'd0});
+function automatic [15:0] clip16(input signed [19:0] v);
+	clip16 = (v > 20'sh07FFF) ? 16'h7FFF : (v < -20'sh08000) ? 16'h8000 : v[15:0];
 endfunction
 reg  [15:0] audio_l = 16'h0000, audio_r = 16'h0000;
 always @(posedge clk_sys) begin

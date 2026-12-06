@@ -288,16 +288,9 @@ module m20_core (
   assign unused_usart = &{1'b0, kbd_txrdy, kbd_txempty, kbd_syndet, kbd_dtr_n, kbd_rts_n};
 
   // ------------------------------------------------------------ keyboard
-  // Keys typed while the OSD is open belong to the OSD.
-  logic [10:0] key_q;
-  always_ff @(posedge clk) begin
-    if (!rst_n)           key_q <= 11'd0;
-    else if (!osd_active) key_q <= ps2_key;
-  end
-
   logic kbd_overflow;
   m20_kbd u_kbd (
-    .clk, .rst_n, .ps2_key(key_q), .kbd_layout,
+    .clk, .rst_n, .ps2_key, .osd_active, .kbd_layout,
     .kbd_txd, .kbd_rxd, .beep, .kbd_overflow
   );
   logic unused_kbd;
