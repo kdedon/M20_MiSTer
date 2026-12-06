@@ -41,8 +41,12 @@ cycles exactly as to the Z8001's.
  run_q & ~busack_n --> own --> own_q (registered) = 8086 reset_n and the reset of every bus-side flop
 ```
 
-The 8086 is in reset unless the latch is set and the Z8001 has granted
-the bus; a machine reset or the card unfitted clears the latch. `live_q`
+The card is present (`present = fitted & loaded_q`) only once an image
+has been loaded: `loaded_q` sets at the image's last byte (0x47FF) and
+clears when a download writes byte 0, so a missing or partial image
+leaves the card absent instead of starting an 8086 on zeroed ROM and
+microcode. The 8086 is in reset unless the latch is set and the Z8001 has
+granted the bus; a machine reset or the card absent clears the latch. `live_q`
 ignores the CPU's strobes until its first `ce8` out of reset, because
 z8086's `inta` is not cleared by its reset.
 
@@ -50,7 +54,7 @@ z8086's `inta` is not cleared by its reset.
 
 ```
  io_addr/io_act/io_end --> [handshake] hs_hit (A13-A3 = 1), hs_set (A2:A1 = 10), hs_clr (01)
-                               run_q --> busreq_n ; nmi_n = ~(fitted & io_act & hs_clr)
+                               run_q --> busreq_n ; nmi_n = ~(present & io_act & hs_clr)
  ld_* --> [image] rom_lo/rom_hi 8K x 8 each, uc_lo_q + uc_we --> z8086 microcode RAM
  vi, nvi --> intr                 |
                                   v
@@ -70,7 +74,7 @@ z8086's `inta` is not cleared by its reset.
 |---|---|
 | handshake (74LS133) | any I/O cycle, either master, with A13-A3 all ones: `hs_clr` (0x3FFA) pulls /NMI while /DS is Low and clears `run_q` at `io_end`; `hs_set` (0x3FFC) sets it |
 | image | ROM in two byte M10Ks indexed by `rq_a[13:1]`; microcode words assembled from bytes 0, 1 (held in `uc_lo_q`) and 2 (`uc_we`, 21 bits `{ld_data[4:0], uc_lo_q}`) |
-| CPU | z8086 with `ce`, `reset_n = own_q`, `intr = fitted & (vi | nvi)`, `nmi = 0` |
+| CPU | z8086 with `ce`, `reset_n = own_q`, `intr = present & (vi | nvi)`, `nmi = ~nmi_n` (NMION, pin 17) |
 | translator | section 4 |
 | request | one outstanding CPU cycle; local (ROM, empty page) or bus (`rq_bus`) |
 | sequencer (PL42) | section 5 |
@@ -170,13 +174,28 @@ The Z8001's `JR $` park and the NMI handler's R12 codes are software
 z8086 runs the original Intel microcode from a RAM loaded through the
 image (the microcode file is fetched by `scripts/make_apb_rom.sh`, not
 committed). The changed copy adds the clock enable on every register,
-the loadable microcode RAM, renames the ALU module, and fixes three
-behaviours seen only with real bus latency and interrupts: an interrupt
-taken at FC left the return address one byte too far (the opcode byte
-was popped); INTR was latched inside the interrupt sequence so a second
-interrupt hit the handler's first instruction; a REP prefix decoded at
-the previous instruction's last micro-instruction was dropped. Each is
-named in the file header.
+the loadable microcode RAM, renames the ALU module, and fixes behaviours
+seen only with real bus latency and interrupts: an interrupt taken at FC
+left the return address one byte too far (the opcode byte was popped);
+INTR was latched inside the interrupt sequence so a second interrupt hit
+the handler's first instruction; a REP prefix decoded at the previous
+instruction's last micro-instruction was dropped; CMC complemented a
+stale carry. Each is named in the file header.
+
+It also completes the 8086 interrupt rules:
+
+| rule | RTL |
+|---|---|
+| RESET: FLAGS 0 (bit 1 reads 1), CS FFFF, IP 0, DS ES SS 0, queue empty | reset terms in the bus and flag blocks; the card resets the 8086 on every hand-over, so IF from a DOS session must not survive |
+| INTR is recognised at an instruction end if IF = 1; STI's effect shows one instruction later, CLI's at once | `intr_ok` at `intr_end` (RNI, a 1-byte-logic SC, or halted); `intr_req` takes it at the FC of the same cycle; a held-off request is sampled again at the next end, so none is taken after a CLI |
+| POP sr and MOV sr,r/m hold interrupts and the trap off for one instruction (prefixes too) | `delay_interrupt` |
+| HLT ends on RESET, NMI, or INTR with IF = 1; the return address is the instruction after HLT | `not_halted` blocks FC; a pending NMI/INTR clears it. `CLI; HLT` and `OUT 7FFA; HLT` stay halted |
+| TF: trap (vector 1) after each instruction that started with TF = 1; not after the POPF/IRET that sets it, still after the one that clears it; NMI and INTR first, then the trap at their handler's first instruction | `trap_pending` loads TF (`tf_eu`, including a write in the same cycle) at every FC; the trap entry clears it |
+| REP string instructions stop between iterations for a pending interrupt (or trap), returning to the last prefix (the 8086 drops an earlier one) | the microcode's INT condition, then its RPTI routine |
+
+An interrupt entry waits for the previous instruction's last bus write,
+because its first micro-instruction loads OPR, which a split write still
+reads.
 
 ## 7. Timing and resources
 
@@ -198,14 +217,14 @@ the confidence per item is in [../APB.md](../APB.md). RTL-level choices:
 | `LOCAL_LAT` = 1 (ROM and empty cycles four CPU clocks) | tuned so the ROM's delay loops run at the documented speed |
 | 74LS133 window: any I/O cycle, either master, read or write, A13-A3 all ones | the schematic shows A13-A3; A14/A15 and R/W gating are not established |
 | NVI priority at the first INTA; vector 0xFF for NVI | schematic D05/F08 and the ROM's handler at vector 0xFF |
-| No 8086 NMI, HOLD unused | pins tied on the board |
+| 8086 NMI = the card's own /NMI driver (NMION); HOLD unused | schematic; the 8086 is reset when its `OUT 7FFA` ends, before it can act on the NMI |
 | Translator rows marked "none" | reconstruction section 2.2 |
 
 ## 9. Verification
 
 | bench | checks |
 |---|---|
-| `tb/apb/tb_apb.sv` (`make tb-apb`) | `m20_apb` against a Z-bus model of the mainboard whose CPU clock rises at random 12-19 clock spacing and whose /BUSACK follows /BUSREQ after two rises: (1) translator + PROM: the 16 KB blocks every 8086 page reaches in each of the seven configurations, against the published table; (2) handshake: OUT 3FFA probe (NMI, no run), OUT 3FFC (run, /BUSREQ, 8086 out of reset), the 8086's OUT 7FFA (NMI, release, reset), twice; no response unfitted; (3) the 8086 test program `apb_test.S`: byte lanes, page translation, I/O window, NVI and VI acknowledge cycles with their vectors, odd-stack pushes, the return address of an interrupt inside a counting loop, a VI during the NVI entry waiting for IRET, REP MOVSW at an odd address |
+| `tb/apb/tb_apb.sv` (`make tb-apb`) | `m20_apb` against a Z-bus model of the mainboard whose CPU clock rises at random 12-19 clock spacing and whose /BUSACK follows /BUSREQ after two rises: (1) translator + PROM: the 16 KB blocks every 8086 page reaches in each of the seven configurations, against the published table; (2) handshake: no response before the image is loaded, OUT 3FFA probe (NMI, no run), OUT 3FFC (run, /BUSREQ, 8086 out of reset), the 8086's OUT 7FFA (NMI, release, reset); no response unfitted; (3) the 8086 test program `apb_test.S`, twice: byte lanes, page translation, I/O window, NVI and VI acknowledge cycles with their vectors, odd-stack pushes, the return address of an interrupt inside a counting loop, a VI during the NVI entry waiting for IRET, REP MOVSW at an odd address, CMC after CMP; the interrupt rules of section 6: INTR after the instruction following STI, `STI; POP SS` and `STI; MOV SS; CLI`, `STI; HLT` resuming after the HLT, REP STOSW interrupted at the prefix and completed, TF traps around MOV SS, INT n, a PUSH split on an odd stack and REP STOSB; run 2 starts with NVI raised (reset clears IF) and ends in `CLI; HLT` with VI raised, left by a machine reset |
 | `tb/core/tb_core.sv` `+apb=<file>` | the whole machine: ROM 2.0f prompt, `y`, POST, MS-DOS 2.0 to `A>`, `dir`, Tab+Esc back to the Z8001 cold start |
 
 On hardware (MiSTer, build da5fb70) MS-DOS 2.0 boots on the card from a
