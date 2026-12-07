@@ -65,6 +65,8 @@ Sources:
 | 8291A | Intel 8291A GPIB Talker/Listener data sheet, 205248-002, Nov 1986: Fig. 5, Table 4, pp. 3-8..3-17, start-up p. 3-21..3-22 |
 | SBX | Intel iSBX 488 GPIB Multimodule Board Hardware Reference Manual, 143154-001, Jun 1981, §3-13..3-28 (8292 registers and commands), pp. 3-10..3-19 |
 | 8292 | Intel MCS-48 Family User's Manual, 8292 data sheet, pp. 9-106..9-107 (pins) |
+| DS-1 | Intel 8292 data sheet, 231322-001, 1985 Microsystem Components Handbook Vol. 2, pp. 6-415..6-429: Command Timings table p. 6-425, time out units pp. 6-418..6-419, reset p. 6-421, IFC p. 6-420 |
+| AP66 | Intel AP-66, 231324-002, commands pp. 3-45..3-47 |
 | HW1 | Olivetti L1 M20 Hardware Architecture and Function, 4100630 W, pp. 2-78..2-81 (Fig. 2-46..2-48) |
 | PCOS | PCOS System Programmer's Guide 3.0, ch. 15; the IEEE.SAV code on the PCOS 3.0e disk |
 
@@ -113,14 +115,38 @@ SYCS IFC REN SRQ` (E6), bus status `REN DAV EOI X SYC IFC ATN SRQ` (E7),
 event counter (E3), time out (E9), interrupt mask (E5), error mask (EA)
 [SBX Table 3-6, §3-14..3-24].
 
+Timing is in tCY = 15 clocks of the 8292's crystal input (`XTAL_KHZ`,
+4000: the card feeds it the bus `CLK` [HW1 Fig. 2-46], so tCY = 3.75
+us). The firmware takes one byte at a time; times run from the start of
+a byte [DS-1 p. 6-425]:
+
+| command | IBF clears | TCI, OBF, effect | end |
+|---|---|---|---|
+| a data byte (A0 = 0) | 24 | 24 | 24 |
+| WTOUT E1, WEVC E2 | 24 | 24 | 63 |
+| E3 / E4 / E5, E9, EA / E6 / E7 | 24 | 51 / 47 / 49 / 77 / 72 | 71 / 67 / 69 / 97 / 92 |
+| GIDL F1 | 24 | 70 | 88 |
+| RST F2 | 24 | SPI high 0-52; IFC 101-174; CACS (ATN) 179; no TCI | 214 |
+| RSTI F3 | 24 | 24 | 61 |
+| GSEC F4 / GTSB F6 | 24 | 107 / 100 | 125 / 118 |
+| EXPP F5 | 24 | 59 | 75 |
+| SLOC F7 / SREM F8 | 24 | 55 / 73 | 73 / 91 |
+| ABORT F9 | 24 | IFC 42-115; CACS 120; TCI 133 | 155 |
+| TCNTR FA / TCAS FC / TCSY FD | 24 | 86 / 67 / 91 | 108 / 92 / 115 |
+| IACK | 24 | 73 (SPI down) | 116 |
+| others (F0, FE, unknown) | 24 | 24 | 53 (F0, FE: 53, 59) |
+
+A byte written before the one running ends waits for it. A command drops
+TCI at 7 tCY.
+
 | item | model | source |
 |---|---|---|
-| RESET, RST (F2) | pins high 17.5 us; interrupt status, masks, error flag, time out and event counter cleared; IFC 100 us, then CACS (ATN). RST holds IBF until then, no TCI | SBX 3-15, 8291A p. 3-21 |
-| a write | IBF for 100 us (the shortest TCI-low time), then acts; a command write drops TCI | SBX 3-11, Table 3-7 note 2 |
+| RESET | pins high 7 tCY; interrupt status, masks, error flag, time out and event counter cleared; then an ABORT (IFC, CACS), no TCI | DS-1 pp. 6-421, 6-425 |
+| RST (F2) | the same registers cleared when it starts; SPI, IFC, CACS as above; no TCI | DS-1 p. 6-425, AP66 p. 3-46 |
 | TCI set | GIDL (from CACS), GTSB/GSEC (as CIC), SLOC, SREM, TCNTR (from CIDS), TCAS/TCSY (from CSBS), ABORT (when not CIC, after IFC), E3-E7, E9, EA | SBX 3-15..3-17, Table 3-7 |
 | no TCI | SPCNI, RST, RSTI, EXPP, STCNI, IACK, WTOUT, WEVC, ignored commands | SBX Table 3-7 |
 | TCNTR, TCSY | ATN / DAV are already false: take control at once; time out loaded | SBX 3-13, 3-16 |
-| standby (GTSB, GSEC) | TOUT2 counts 113 us a unit from the time out register (0 = 256); no EOI ever comes, so TOUT2 sets at zero and the count wraps to 256 | SBX 3-14 |
+| standby (GTSB, GSEC) | TOUT2 counts 45 tCY a unit from the time out register (0 = 256); no EOI ever comes, so TOUT2 sets at zero and the count wraps to 256. TOUT1 and TOUT3 (1800 tCY a unit) are not modelled | SBX 3-14, DS-1 pp. 6-418..6-419 |
 | ERR | an error flag sets ERR when its error mask bit is 1 | SBX 3-11, 3-14, Fig. 3-5 |
 | SRQ | set while the 8292 is CIC and the 8291A's rsv drives SRQ | 8292 p. 9-107, 8291A p. 3-11 |
 | SYC, IFCR, EV | 0: fixed jumper, system controller, no COUNT edges | SBX 3-11 |
@@ -245,9 +271,13 @@ when the sequencer decodes) and one M10K; its multiply is built in logic.
 |---|---|
 | Twin card 8253 CLK taken as the mainboard's `ce_pit` | the card's oscillator and 74LS163 divide are assumed to give the same 1.23 MHz |
 | Modem status bits D4/D6 = 1, D5/D7 = 0 | the RTL's constant; not checked with software |
-| IEEE-488 8292 timing | 100 us for every write (the data sheet gives 100-525 us per command); TOUT2 113 us a count (6 MHz crystal; the card's is not documented) |
+| IEEE-488 8292 clock | 4 MHz bus `CLK` (tCY 3.75 us), read from HW1 Fig. 2-46 and no crystal on the card; a parameter (`XTAL_KHZ`). The iSBX 488 runs it at 6 MHz |
+| 8292 data byte timing | not in the table; taken as 24 tCY like a command's IBF |
+| 8292 RST, IFC, ATN times | the table's pin columns; IFC end taken as the CIC time (the data sheet only says at least 100 us) |
+| 8292 RST TCI | the table sets it at 192, AP66 p. 3-46 says none; none is used (IEEE.SAV does not wait for it) |
 | 8291A T1 on the 4 MHz bus clock | the card's 8291A clock is taken as the bus `CLK` (4 MHz) |
-| 8292 GSEC TCI | SBX's text says TCI, its Table 3-7 says none; the text is used |
+| 8292 GSEC TCI | DS-1, AP66 and SBX's text say TCI, SBX Table 3-7 says none; TCI is used (IEEE.SAV never sends GSEC) |
+| 8292 EXPP | no TCI (DS-1, AP66); its EOI/DAV pin times are a column slip in the table |
 | 8292 status D3, undefined (X) bits | read 0; interrupt and error mask read back as written |
 | 8292 event counter after reset | 0 (SBX); the 8291A data sheet says 255 |
 | Slave ICW3 numbers 1 and 7 | what the ROM programs; `m20_cascade` hard-codes them |
@@ -264,7 +294,7 @@ when the sequencer decodes) and one M10K; its multiply is built in logic.
 |---|---|
 | `tb/exp/tb_twin.sv` | `m20_twin` with the mainboard 8259 as master: decode (ports, mirrors, nothing elsewhere or with the card out), modem status, the 8253 baud timer, a byte from channel A to B over a crossed cable at 9615 baud, channel B's RxRDY vectoring through the slave on IR7 |
 | `tb/exp/tb_twintest.sv` | TWINTEST's register sequence on the twin card, U131 and the UART routing: banners and echoes at 9615 baud on M, A and B as the OSD port moves, slave IRR and poll (0x81/0x83 transmitters, 0x80/0x82 receivers), the master kept quiet by its IMR; one acknowledge before set-up, as under PCOS |
-| `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers and commands on an empty bus (TACS and ERR, talking to itself, pon, chip reset, utility reads, controller states, TOUT2, IACK, SRQ from rsv, RST), the PCOS IEEE.SAV start-up, the slave vectoring through IR1 |
+| `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers and commands on an empty bus (TACS and ERR, talking to itself, pon, chip reset, utility reads, controller states, TOUT2, IACK, SRQ from rsv, RST, ABORT; IBF, TCI, OBF, SPI, IFC and ATN times in tCY), the PCOS IEEE.SAV start-up, the slave vectoring through IR1 |
 | `tb/exp/tb_sound.sv` | `m20_sound` on the I/O bus: decode, register read-back masks, I/O ports, deselect, tone period (TP 200, 0x234, 1, 0), envelope step timing (shape 0x0D) and sawtooth period (0x08), the stereo mix |
 | `tb/exp/tb_speech.sv` | `m20_speech` on the I/O bus: decode (0x41 only, nothing with the card out); without a ROM, LRQ drops on a write, reasserts within a noise period, a write while busy is dropped, output silent; with a synthetic ROM (`sp0256_test.hex`, every load/delta opcode, SETMODE, JMP, JSR/RTS, PAUSE, interpolation, noise) three allophones written by polling D0, LRQ held while one plays, and 2100 samples equal to a C model of MAME's algorithm |
 | `tb/exp/tb_sp0256.sv` | `m20_sp0256` on the real `al2.bin` (`make AL2=<file>`, skipped without it) against a sample-stepped copy of MAME's sequencer and filter: "daisy bell" (177 allophones written as soon as LRQ is up) every take time and the hash of 173306 samples; "scott was here" written 1000 samples after each LRQ, so the chip halts and rings between allophones |

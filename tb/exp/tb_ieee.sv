@@ -73,10 +73,19 @@ module tb_ieee;
     clocks(48 * n);
   endtask
 
+  // 8292 tCY at 4 MHz: 3.75 us.
+  task automatic tcy_wait(input int n);
+    clocks(180 * n);
+  endtask
+
+  task automatic ctl_idle();
+    do clocks(1); while (dut.u_gpib.busy_q || dut.u_gpib.ibf_q);
+  endtask
+
   // 8292 write, then wait for it to complete.
   task automatic ctl_wr(input bit a0, input logic [7:0] d);
     io_write(a0 ? CTL1 : CTL0, {8'h00, d});
-    us_wait(101);
+    ctl_idle();
   endtask
 
   // 8292 register read through a utility command.
@@ -118,7 +127,7 @@ module tb_ieee;
     en = 1'b1;
 
     // ---- 8291A ----
-    us_wait(100);                                  // 8292 power-on IFC
+    ctl_idle();                                    // 8292 power-on ABORT
     io_read8(tl(1), b); check("ISR1 idle", b, 8'h00);
     io_read8(tl(2), b); check("ISR2 idle", b, 8'h00);
     io_read8(tl(4), b); check("address status idle", b, 8'h00);
@@ -186,8 +195,15 @@ module tb_ieee;
     io_read8(CTL0, b); check("8292 output buffer", b, 8'h00);
     io_write(CTL1, 16'h00E6);                      // RCST
     io_read8(CTL1, b); check("IBF while busy", b, 8'h02);
-    us_wait(101);
+    tcy_wait(22);
+    io_read8(CTL1, b); check("IBF until 24 tCY", b, 8'h02);
+    tcy_wait(3);
+    io_read8(CTL1, b); check("IBF clear after 24 tCY", b, 8'h00);
+    tcy_wait(50);
+    io_read8(CTL1, b); check("no OBF before 77 tCY", b, 8'h00);
+    tcy_wait(4);
     io_read8(CTL1, b); check("OBF", b, 8'h01);
+    ctl_idle();
     check("TCI pin masked", dut.u_gpib.ctl_tci, 0);
     io_read8(CTL0, b); check("controller status CACS, SYC", b, 8'h48);
     io_read8(CTL1, b); check("OBF cleared by the read", b, 8'h00);
@@ -196,9 +212,13 @@ module tb_ieee;
     ctl_rd(8'hE5, b); check("interrupt mask", b, 8'hA0);
     check("TCI pin", dut.u_gpib.ctl_tci, 1);
     io_write(CTL1, 16'h00F6);                      // GTSB
+    tcy_wait(8);
     check("TCI drops at a command", dut.u_gpib.ctl_tci, 0);
-    us_wait(101);
+    tcy_wait(90);
+    check("no TCI before 100 tCY", dut.u_gpib.ctl_tci, 0);
+    tcy_wait(3);
     check("TCI after GTSB", dut.u_gpib.ctl_tci, 1);
+    ctl_idle();
     ctl_rd(8'hE6, b); check("controller status CSBS", b, 8'h88);
     ctl_rd(8'hE7, b); check("bus status ATN off", b, 8'h08);
     ctl_wr(1, 8'hFD);                              // TCSY
@@ -210,19 +230,20 @@ module tb_ieee;
     ctl_wr(1, 8'hF1);                              // GIDL
     ctl_rd(8'hE6, b); check("GIDL: CIDS", b, 8'h08);
     io_write(CTL1, 16'h00FC);                      // TCAS, not in standby
-    us_wait(101);
+    ctl_idle();
     check("TCAS ignored, no TCI", dut.u_gpib.ctl_tci, 0);
     ctl_wr(1, 8'hFA);                              // TCNTR
     check("TCNTR: TCI", dut.u_gpib.ctl_tci, 1);
     ctl_rd(8'hE6, b); check("TCNTR: CACS", b, 8'h48);
 
-    // Standby time out: TOUT2 after 2 x 113 us without EOI.
+    // Standby time out: TOUT2 after 2 x 45 tCY without EOI, counted from
+    // GTSB's TCI (100 tCY); RERF samples at 47 tCY, ends at 67.
     ctl_wr(1, 8'hE1);                              // WTOUT
     ctl_wr(0, 8'h02);
-    ctl_wr(1, 8'hF6);
-    us_wait(230);
+    ctl_wr(1, 8'hF6);                              // ends 18 tCY after TCI
+    ctl_rd(8'hE4, b); check("no TOUT2 at 65 tCY", b, 8'h00);
     ctl_rd(8'hE4, b); check("error flag TOUT2", b, 8'h02);
-    ctl_rd(8'hE9, b); check("time out status: wrapped, one count on", b, 8'hFF);
+    ctl_rd(8'hE9, b); check("time out status: wrapped, two counts on", b, 8'hFE);
     io_read8(CTL1, b); check("TOUT2 masked: no ERR", b, 8'h00);
     ctl_wr(1, 8'hF3);                              // RSTI
     ctl_rd(8'hE4, b); check("RSTI clears error flags", b, 8'h00);
@@ -231,7 +252,7 @@ module tb_ieee;
     ctl_wr(0, 8'hE0);                              // interrupt mask: SPI TCI
     ctl_wr(1, 8'hFD);
     ctl_wr(1, 8'hF6);
-    us_wait(230);
+    tcy_wait(80);
     io_read8(CTL1, b); check("ERR", b, 8'h40);
     check("SPI on ERR", dut.u_gpib.ctl_spi, 1);
     ctl_wr(1, 8'h4B);                              // IACK ERR
@@ -248,18 +269,50 @@ module tb_ieee;
     ctl_wr(1, 8'h2B);                              // IACK SRQ
     io_read8(CTL1, b); check("IACK clears SRQ", b, 8'h00);
 
-    // RST: pins pulse, IBF held through IFC.
+    // RST: SPI high to 52 tCY, IFC 101-174, CACS at 179, no TCI.
     io_write(CTL1, 16'h00F2);
-    us_wait(105);
-    check("RST pulses TCI", dut.u_gpib.ctl_tci, 1);
-    check("RST pulses SPI", dut.u_gpib.ctl_spi, 1);
-    us_wait(20);
-    check("pulse over", dut.u_gpib.ctl_tci, 0);
-    io_read8(CTL1, b); check("IBF through IFC", b, 8'h02);
-    us_wait(80);
-    io_read8(CTL1, b); check("RST done", b, 8'h00);
+    tcy_wait(2);
+    check("RST: SPI high", dut.u_gpib.ctl_spi, 1);
+    check("RST: no TCI", dut.u_gpib.ctl_tci, 0);
+    tcy_wait(48);
+    check("SPI high to 52 tCY", dut.u_gpib.ctl_spi, 1);
+    tcy_wait(4);
+    check("SPI down", dut.u_gpib.ctl_spi, 0);
+    io_read8(CTL1, b); check("RST: IBF clear", b, 8'h00);
+    tcy_wait(44);
+    check("no IFC before 101 tCY", bus_ifc, 0);
+    tcy_wait(3);
+    check("IFC", bus_ifc, 1);
+    check("IFC: not CIC", bus_atn, 0);
+    tcy_wait(70);
+    check("IFC to 174 tCY", bus_ifc, 1);
+    tcy_wait(9);
+    check("IFC over, ATN", {bus_ifc, bus_atn}, 2'b01);
+    ctl_idle();
+    check("still no TCI", dut.u_gpib.tci_q, 0);
     ctl_rd(8'hE5, b); check("RST clears the interrupt mask", b, 8'h00);
     ctl_rd(8'hE6, b); check("RST: CACS", b, 8'h48);
+
+    // ABORT: IFC 42-115 tCY, CACS at 120; TCI at 133 only from idle.
+    io_write(CTL1, 16'h00F9);
+    tcy_wait(40);
+    check("no IFC before 42 tCY", bus_ifc, 0);
+    tcy_wait(3);
+    check("ABORT: IFC", bus_ifc, 1);
+    tcy_wait(70);
+    check("IFC to 115 tCY", bus_ifc, 1);
+    tcy_wait(3);
+    check("ABORT: IFC over", bus_ifc, 0);
+    ctl_idle();
+    check("ABORT as CIC: no TCI", dut.u_gpib.tci_q, 0);
+    ctl_wr(1, 8'hF1);                              // GIDL
+    io_write(CTL1, 16'h00F9);
+    tcy_wait(131);
+    check("no TCI before 133 tCY", dut.u_gpib.tci_q, 0);
+    tcy_wait(3);
+    check("ABORT from idle: TCI", dut.u_gpib.tci_q, 1);
+    ctl_idle();
+    ctl_rd(8'hE6, b); check("ABORT: CACS", b, 8'h48);
 
     // PCOS IEEE.SAV start: probe IBF, RST, GTSB, 8291A in ton, BO.
     io_read8(CTL1, b); check("probe IBF clear", b[1], 0);
@@ -338,7 +391,7 @@ module tb_ieee;
     // TCI unmasked; SREM: TCI falls, rises at the end -> IR1 -> COMVI1 -> master IR1.
     ctl_wr(0, 8'hA0);
     io_write(CTL1, 16'h00F8);
-    us_wait(101);
+    tcy_wait(80);
     check("slave INT on TCI", comvi1, 1);
     check("master INT", pic_int, 1);
     inta_cycle(id, lw);
@@ -357,7 +410,7 @@ module tb_ieee;
     // Card out: no request reaches the master.
     en = 1'b0;
     io_write(CTL1, 16'h00F8);
-    us_wait(101);
+    tcy_wait(80);
     check("no COMVI1 with the card out", comvi1, 0);
 
     finish();
