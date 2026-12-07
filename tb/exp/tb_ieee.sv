@@ -15,8 +15,23 @@ module tb_ieee;
 
   m20_ieee dut (
     .clk, .rst_n, .en, .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
-    .cs(cs8), .rdata(rdata8), .cs16, .pic_rdata(slave_word), .pic_inta_n, .cas, .comvi1
+    .cs(cs8), .rdata(rdata8), .cs16, .pic_rdata(slave_word), .pic_inta_n, .cas, .comvi1,
+    .bus_atn, .bus_ifc, .bus_src, .bus_dio, .bus_eoi, .bus_dac, .bus_lstn, .bus_dav, .bus_din, .bus_ein
   );
+
+  // Another device on the bus, byte level; absent until bus_lstn or bus_dav.
+  logic       bus_atn, bus_ifc, bus_src, bus_eoi, bus_dac;
+  logic       bus_lstn = 1'b0, bus_dav = 1'b0, bus_ein = 1'b0;
+  logic [7:0] bus_dio, bus_din = 8'h00, src_d;
+  logic       src_atn, src_eoi;
+  int         n_src = 0, n_dac = 0;
+  always @(posedge clk) begin
+    if (bus_src) begin
+      n_src++;
+      {src_d, src_atn, src_eoi} <= {bus_dio, bus_atn, bus_eoi};
+    end
+    if (bus_dac) n_dac++;
+  end
 
   m20_pic u_master (
     .clk, .rst_n, .cs_pic, .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
@@ -264,6 +279,48 @@ module tb_ieee;
     io_read8(tl(1), b); check("driver BO wait", b[1], 1);
     do io_read8(CTL1, b); while (b[1]);
     ctl_wr(0, 8'h00);
+
+    // ---- a device on the bus ----
+    n_src = 0;
+    check("no ATN in standby", bus_atn, 0);
+    ctl_wr(1, 8'hFD);                              // TCSY
+    check("ATN", bus_atn, 1);
+    bus_lstn = 1'b1;
+    io_write(tl(0), 16'h0025);                     // MLA 5
+    check("command on the bus", {n_src, src_d, src_atn, src_eoi}, {32'd1, 8'h25, 1'b1, 1'b0});
+    io_read8(tl(1), b); check("accepted: no ERR, BO waits T1", b, 8'h00);
+    us_wait(4);
+    io_read8(tl(1), b); check("BO after an accepted byte", b, 8'h02);
+    ctl_wr(1, 8'hF6);                              // GTSB
+    io_write(tl(5), 16'h0006);                     // send EOI
+    io_write(tl(0), 16'h0041);
+    check("data byte with EOI", {n_src, src_d, src_atn, src_eoi}, {32'd2, 8'h41, 1'b0, 1'b1});
+    us_wait(4);
+    io_write(tl(0), 16'h0042);
+    check("EOI for one byte only", {n_src, src_d, src_eoi}, {32'd3, 8'h42, 1'b0});
+    bus_lstn = 1'b0;
+    io_write(tl(4), 16'h0040);                     // lon
+    io_read8(tl(1), b);
+    {bus_din, bus_ein, bus_dav} = {8'h4F, 1'b0, 1'b1};
+    clocks(2);
+    check("byte taken", n_dac, 1);
+    {bus_din, bus_ein} = {8'h4B, 1'b1};            // the next one, with EOI
+    io_read8(tl(1), b); check("BI", b, 8'h01);
+    us_wait(5);
+    check("held until data in is read", n_dac, 1);
+    io_read8(tl(0), b); check("data in from the bus", b, 8'h4F);
+    clocks(2);
+    bus_dav = 1'b0;
+    check("next byte taken", n_dac, 2);
+    io_read8(tl(1), b); check("BI and END", b, 8'h11);
+    io_read8(tl(0), b); check("last byte", b, 8'h4B);
+    ctl_wr(1, 8'hFD);
+    bus_dav = 1'b1;
+    clocks(2);
+    bus_dav = 1'b0;
+    check("nothing taken with ATN", n_dac, 2);
+    io_write(tl(4), 16'h0080);
+    io_read8(tl(1), b);
 
     // ---- cascade: master as the ROM sets it, slave id 1, vector base 0x40 ----
     io_write(16'h0140, 16'h0022);
