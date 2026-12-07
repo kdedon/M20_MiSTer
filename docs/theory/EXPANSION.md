@@ -51,10 +51,14 @@ OSD and holds CTS/DSR asserted ([PERIPHERALS.md](PERIPHERALS.md)).
    0x1A0/0x1A2         8259              cs16     D1-D8
 ```
 
-`m20_gpib` is the two chips at register level on an empty bus: no other
-device is attached, so a byte sent finds no acceptor and nothing is ever
-received. Only the card's own lines move: ATN, IFC and REN from the
-8292, SRQ from the 8291A's rsv. The SYC jumper is at 1, system
+`m20_gpib` is the two chips at register level. Other devices meet it at
+byte level on `bus_*` (`gpib_*` on `m20_core`): it shows ATN and IFC and
+puts out each byte it sources with its EOI (`bus_src`); `bus_lstn` says a
+device accepts it; a device sources a byte with `bus_dav` and the card
+takes it with `bus_dac`. `M20.sv` ties the inputs Low, an empty bus: a
+byte sent finds no acceptor and nothing is ever received, and only the
+card's own lines move: ATN, IFC and REN from the 8292, SRQ from the
+8291A's rsv. The SYC jumper is at 1, system
 controller [HW1 2-81]. Writes commit at `io_wr_end`; read side effects
 happen at `io_rd_end`.
 
@@ -83,7 +87,7 @@ Sources:
 | 6 | address 0 `INT DT0 DL0 AD5-1-0` | address 0/1 `ARS DT DL AD5-1` |
 | 7 | address 1 `X DT1 DL1 AD5-1-1` | EOS |
 
-[8291A Fig. 5]. Behaviour on the empty bus:
+[8291A Fig. 5]. Behaviour (the empty bus unless `bus_*` says otherwise):
 
 | item | model | source |
 |---|---|---|
@@ -91,14 +95,15 @@ Sources:
 | aux 0x08 pon | holds pon, nothing cleared but the interrupt status | 8291A p. 3-14 |
 | aux 0x00 immediate pon | releases pon, interrupt status cleared | 8291A p. 3-14 |
 | ton (0x80), released | TACS: TA = 1 (address status 0x82), BO sets at once, also with ATN true | 8291A pp. 3-12, 3-22 |
-| lon (0x40), released | LA = 1 (0x44); nothing arrives | 8291A p. 3-13 |
+| lon (0x40), released | LA = 1 (0x44); with ATN false a `bus_dav` byte lands in data in with BI, END with its EOI; RFD is held until data in is read | 8291A pp. 3-9, 3-13 |
 | ton + lon (0xC0) | talks to itself: a data-out byte lands in data in with BI; BO after data in is read and T1 | 8291A p. 3-12 |
-| data out in TACS | ERR (`nba TACS DAC RFD`: no acceptor), BO again after T1 = 2 Nf / 4 MHz | 8291A pp. 3-10, 3-15 |
+| data out in TACS | goes out on `bus_src`; ERR (`nba TACS DAC RFD`: no acceptor) without `bus_lstn`; BO again after T1 = 2 Nf / 4 MHz | 8291A pp. 3-10, 3-15 |
+| aux 0x06 send EOI | EOI with the next byte sourced (also to itself, setting END) | 8291A p. 3-14 |
 | data out not talking | ignored | 8291A Table 4 |
 | BO, BI cleared | by the ISR1 read, a data-out write / data-in read, pon, leaving TACS | 8291A p. 3-9 |
 | serial poll status D6 | SRQS = rsv outside pon; nobody polls | 8291A p. 3-11 |
 | command pass-through | the DIO lines: 0x00 | 8291A p. 3-13 |
-| EOI, LPAS, TPAS, MJMN, ISR2 D6-D0 | 0: no END, no addressing, no remote | 8291A p. 3-12 |
+| EOI, LPAS, TPAS, MJMN, ISR2 D6-D0 | 0: no addressing, no remote | 8291A p. 3-12 |
 | INT | OR of enabled ISR1 bits; ISR2 D7 and address 0 D7 copy it; aux B3 inverts the pin | 8291A pp. 3-11, 3-16 |
 | parallel poll (8292 EXPP, lon) | data in = the 8291A's own response (lpe line if sense = ist), BI | 8291A p. 3-16, SBX 3-15 |
 
@@ -294,12 +299,13 @@ when the sequencer decodes) and one M10K; its multiply is built in logic.
 |---|---|
 | `tb/exp/tb_twin.sv` | `m20_twin` with the mainboard 8259 as master: decode (ports, mirrors, nothing elsewhere or with the card out), modem status, the 8253 baud timer, a byte from channel A to B over a crossed cable at 9615 baud, channel B's RxRDY vectoring through the slave on IR7 |
 | `tb/exp/tb_twintest.sv` | TWINTEST's register sequence on the twin card, U131 and the UART routing: banners and echoes at 9615 baud on M, A and B as the OSD port moves, slave IRR and poll (0x81/0x83 transmitters, 0x80/0x82 receivers), the master kept quiet by its IMR; one acknowledge before set-up, as under PCOS |
-| `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers and commands on an empty bus (TACS and ERR, talking to itself, pon, chip reset, utility reads, controller states, TOUT2, IACK, SRQ from rsv, RST, ABORT; IBF, TCI, OBF, SPI, IFC and ATN times in tCY), the PCOS IEEE.SAV start-up, the slave vectoring through IR1 |
+| `tb/exp/tb_ieee.sv` | `m20_ieee` with the master: decode (ports, A9/A10 mirrors, nothing elsewhere or with the card out), the 8291A and 8292 registers and commands on an empty bus (TACS and ERR, talking to itself, pon, chip reset, utility reads, controller states, TOUT2, IACK, SRQ from rsv, RST, ABORT; IBF, TCI, OBF, SPI, IFC and ATN times in tCY), the PCOS IEEE.SAV start-up, a device on `bus_*` (commands with ATN, an accepted byte, EOI, bytes taken while data in is free, END), the slave vectoring through IR1 |
 | `tb/exp/tb_sound.sv` | `m20_sound` on the I/O bus: decode, register read-back masks, I/O ports, deselect, tone period (TP 200, 0x234, 1, 0), envelope step timing (shape 0x0D) and sawtooth period (0x08), the stereo mix |
 | `tb/exp/tb_speech.sv` | `m20_speech` on the I/O bus: decode (0x41 only, nothing with the card out); without a ROM, LRQ drops on a write, reasserts within a noise period, a write while busy is dropped, output silent; with a synthetic ROM (`sp0256_test.hex`, every load/delta opcode, SETMODE, JMP, JSR/RTS, PAUSE, interpolation, noise) three allophones written by polling D0, LRQ held while one plays, and 2100 samples equal to a C model of MAME's algorithm |
 | `tb/exp/tb_sp0256.sv` | `m20_sp0256` on the real `al2.bin` (`make AL2=<file>`, skipped without it) against a sample-stepped copy of MAME's sequencer and filter: "daisy bell" (177 allophones written as soon as LRQ is up) every take time and the hash of 173306 samples; "scott was here" written 1000 samples after each LRQ, so the chip halts and rings between allophones |
 | `tb/exp/tb_spk_load.sv` | the real `al2.bin` (`make AL2=<file>`, skipped without it) through `hps_io` and `m20_spk_load` as boot3.rom, then MAME's order through OSD F4, then an APB download that must not write: every byte in MAME's order, allophone 0x3C taken within a noise period, a second command held, and 2484 samples (count, non-zero count, hash, first) equal to the C model |
 | `tb/core/tb_core.sv` `+twin`, `+ieee` | the ROM's and PCOS's device checks with the cards fitted; with `+sertx`, TWINTEST under PCOS 2.0f |
+| `tb/core/tb_core.sv` `+gpibdev` | an IEEE-488 device on the card's bus (listener, talker of a fixed reply with EOI, serial poll status 0x01); `+ieeelog` logs the card's ports |
 | `tb/core` `make twintest` | TWINTEST's codefile on the whole core without PCOS (`twinrom.s`: reset vector, PSA, console calls to port 0x51): card found, banners on M, A and B, each status, the TxRDY polls, echoes and console lines for bytes on A, B and M, ESC ends |
 | `tb/core` `make twintest TWPCOS=1` | the same after `twinpre.s` leaves the mainboard 8251 and 8253 as ROM 2.0f does and the twin card part-programmed: 8251 A waiting for a sync character, 8251 B sending a break with a byte pending, 8253 counter 0 without a count and counter 1 with only its LSB, the slave 8259 after ICW1 |
 | `tb/core/tb_core.sv` `+sound` | logs PSG register writes from software |
