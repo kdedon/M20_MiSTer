@@ -368,6 +368,8 @@ m20_core u_core (
 	.clk(clk_sys), .rst_n(rst_n),
 	.cfg_code(cfg_code), .cfg_za(cfg_za), .cfg_spare1(cfg_spare1),
 	.cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .cfg_sound(cfg_sound), .ser_sel(ser_sel),
+	.gpib_atn(), .gpib_ifc(), .gpib_src(), .gpib_dout(), .gpib_eoi(), .gpib_dac(),
+	.gpib_lstn(1'b0), .gpib_dav(1'b0), .gpib_din(8'h00), .gpib_ein(1'b0),
 	.rom_wr(rom_wr), .rom_addr(ioctl_addr[15:0]), .rom_data(ioctl_dout),
 	.rom_ext(rom_ext), .rom_slot(rom_slot), .rom_start(rom_start),
 	.rom_pick(status[1]), .rom_loaded(rom_loaded), .rom_boot(rom_boot),

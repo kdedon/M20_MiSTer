@@ -1,7 +1,8 @@
-// IEEE-488 chips of the G0220 card at register level, on an empty bus:
-// i8291A talker/listener and i8292 controller (SYC jumper at 1).  No other
-// device answers: a byte sent finds no acceptor, nothing is received from
-// the bus, and only the card's own lines (ATN, IFC, REN, SRQ) move.
+// IEEE-488 chips of the G0220 card at register level: i8291A
+// talker/listener and i8292 controller (SYC jumper at 1).  Other devices
+// meet the card at byte level on bus_*; tied off, the bus is empty: a byte
+// sent finds no acceptor, nothing is received, and only the card's own
+// lines (ATN, IFC, REN, SRQ) move.
 //
 // i8291A (cs_tl), RS2-RS0 = A3-A1:
 //   read   0 data in   1 ISR1 (cleared by the read)   2 ISR2
@@ -14,9 +15,12 @@
 //   Chip reset (aux 0x02) and pon (0x08) hold the initialisation state
 //   until aux 0x00.  Chip reset clears ISR1/2, serial poll mode, aux B and
 //   ist and sets Nf to 8; IMRs and addresses survive.  Once released, ton
-//   is TACS: BO sets, a data-out write sets ERR (no acceptor) and BO sets
-//   again T1 later.  ton + lon talk to themselves: the byte lands in data
-//   in with BI, BO follows its read.  INT pin polarity follows aux B3.
+//   is TACS: BO sets, a data-out write goes out on bus_src (ERR when no
+//   bus_lstn) and BO sets again T1 later.  ton + lon talk to themselves:
+//   the byte lands in data in with BI, BO follows its read.  A listener
+//   with ATN false takes a bus_dav byte when data in is free (bus_dac);
+//   EOI with it sets END.  Aux 0x06 sends EOI with the next byte.  INT pin
+//   polarity follows aux B3.
 //
 // i8292 (cs_ctl), A0 = A1:
 //   read  A0 = 1  interrupt status {SYC ERR SRQ EV 0 IFCR IBF OBF}
@@ -53,7 +57,18 @@ module m20_gpib #(
   output logic        ctl_tci,
   output logic        ctl_spi,
   output logic        ctl_obfi,
-  output logic        ctl_ibfi
+  output logic        ctl_ibfi,
+  // Other devices, byte level
+  output logic        bus_atn,
+  output logic        bus_ifc,
+  output logic        bus_src,        // one clock: bus_dio, bus_eoi on the bus
+  output logic [7:0]  bus_dio,
+  output logic        bus_eoi,
+  input  logic        bus_lstn,       // a device accepts the byte sourced
+  input  logic        bus_dav,        // a device sources bus_din, bus_ein
+  input  logic [7:0]  bus_din,
+  input  logic        bus_ein,
+  output logic        bus_dac         // one clock: the card took it
 );
 
   localparam int CMD_US   = 100;      // 8292 command time (100-525 us)
@@ -120,13 +135,13 @@ module m20_gpib #(
   logic       ton_q, lon_q;           // address mode D7, D6
   logic [6:0] adr0_q, adr1_q;
   logic       init_q;                 // initialisation (pon) state
-  logic       err_q, bo_q, bi_q;
+  logic       err_q, bo_q, bi_q, end_q, seoi_q;
   logic       auxb3_q, ist_q;
   logic       ppe_q, pps_q;           // parallel poll enabled, sense
   logic [2:0] ppl_q;                  // response line
   logic [3:0] nf_q;                   // T1 = Nf / 2 us on the 4 MHz clock
   logic [8:0] t1_q;
-  logic       hold_q;                 // own listener holds RFD until data in is read
+  logic       hold_q;                 // listener holds RFD until data in is read
   logic       ta_q;
 
   wire ta = ton_q && !init_q && !ifc;
@@ -138,6 +153,10 @@ module m20_gpib #(
   wire dout_wr  = tl_wr && wr_a_q == 3'd0;
   wire din_rd   = tl_rd_end && rd_a_q == 3'd0;
   wire isr1_rd  = tl_rd_end && rd_a_q == 3'd1;
+  assign bus_src = dout_wr && ta && !la;
+  assign bus_dio = wr_d_q;
+  assign bus_eoi = seoi_q;
+  assign bus_dac = bus_dav && la && !ta && !bus_atn && !hold_q;
   wire [8:0] t1_clk = 9'(nf_q * (CLK_MHZ / 2));
 
   always_ff @(posedge clk) begin
@@ -192,6 +211,8 @@ module m20_gpib #(
       err_q  <= 1'b0;
       bo_q   <= 1'b0;
       bi_q   <= 1'b0;
+      end_q  <= 1'b0;
+      seoi_q <= 1'b0;
       t1_q   <= 9'd0;
       hold_q <= 1'b0;
     end else begin
@@ -199,7 +220,9 @@ module m20_gpib #(
         err_q <= 1'b0;
         bo_q  <= 1'b0;
         bi_q  <= 1'b0;
+        end_q <= 1'b0;
       end
+      if (aux_cmd && wr_d_q[3:0] == 4'h6) seoi_q <= 1'b1;
       if (din_rd) begin
         bi_q <= 1'b0;
         if (hold_q) begin
@@ -214,15 +237,23 @@ module m20_gpib #(
       if (ta && !ta_q) bo_q <= 1'b1;
       if (!ta) bo_q <= 1'b0;
       if (dout_wr && ta) begin
-        bo_q <= 1'b0;
+        bo_q   <= 1'b0;
+        seoi_q <= 1'b0;
         if (la) begin
           din_q  <= wr_d_q;
           bi_q   <= 1'b1;
+          end_q  <= seoi_q;
           hold_q <= 1'b1;
         end else begin
-          err_q <= 1'b1;
-          t1_q  <= t1_clk;
+          if (!bus_lstn) err_q <= 1'b1;
+          t1_q <= t1_clk;
         end
+      end
+      if (bus_dac) begin
+        din_q  <= bus_din;
+        bi_q   <= 1'b1;
+        end_q  <= bus_ein;
+        hold_q <= 1'b1;
       end
       if (expp && la) begin
         din_q <= (ppe_q && pps_q == ist_q) ? 8'h01 << ppl_q : 8'h00;
@@ -233,7 +264,7 @@ module m20_gpib #(
 
   logic [7:0] isr1;
   logic       int_l;
-  assign isr1   = {5'b00000, err_q, bo_q, bi_q};
+  assign isr1   = {3'b000, end_q, 1'b0, err_q, bo_q, bi_q};
   assign int_l  = |(isr1 & imr1_q);
   assign tl_int = int_l ^ auxb3_q;
 
@@ -266,6 +297,8 @@ module m20_gpib #(
   wire srq_line = spm_q[6] && !init_q;
   wire cic      = cst_q != CIDS;
   assign ifc    = ifc_us_q != 7'd0;
+  assign bus_atn = cst_q == CACS;
+  assign bus_ifc = ifc;
   wire done     = busy_q && us && busy_us_q == 7'd1;
   wire [7:0] cmd = pend_q;
   wire iack     = (cmd & 8'h0B) == 8'h0B;
