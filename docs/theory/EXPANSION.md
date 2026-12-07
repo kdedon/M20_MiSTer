@@ -157,6 +157,7 @@ TCI at 7 tCY.
 | SYC, IFCR, EV | 0: fixed jumper, system controller, no COUNT edges | SBX 3-11 |
 | IACK | clears the status bits written as 1 (still-true SRQ sets again) | SBX 3-17 |
 | RSTI | clears ERR, SRQ, the error flags, stops TOUT2 | SBX 3-15 |
+| TCI masked | a command ending while mask D5 is 0 leaves TCI low; enabling the mask later raises no TCI (TCI has no status bit; IEEE.SAV's TCI handler sends no EOI when it is not waiting, so a late TCI would hold IR1 in service) | inferred from IEEE.SAV |
 | pins | TCI = TCI & mask D5, SPI = mask D6 & (ERR or SRQ & mask D0), OBFI = OBF & mask D3, IBFI = IBF empty & mask D2 | SBX 3-11, 3-19 |
 
 Slave 8259 inputs [HW1 2-79, Fig. 2-48]: IR1 TCI, IR2 SPI, IR3 8291A

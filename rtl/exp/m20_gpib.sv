@@ -31,7 +31,7 @@
 //   A write sets IBF; the firmware runs one byte at a time with the data
 //   sheet's command timings in tCY (15 XTAL clocks).  A command drops TCI;
 //   GIDL, GTSB, GSEC, SLOC, SREM, TCNTR, TCAS, TCSY, ABORT (from idle) and
-//   the reads E3-E7, E9, EA set it.  Reset: pins high 7 tCY, registers
+//   the reads E3-E7, E9, EA set it if the mask enables it.  Reset: pins high 7 tCY, registers
 //   cleared, then an ABORT (IFC, CACS).  RST clears the registers, SPI
 //   high, IFC, CACS; no TCI.  In standby the time out counter runs at
 //   45 tCY a count; with no EOI it sets TOUT2 at zero and wraps.  SRQ is
@@ -452,7 +452,7 @@ module m20_gpib #(
           if (tn == 8'd42)  ifc_q <= 1'b1;
           if (tn == 8'd115) ifc_q <= 1'b0;
           if (tn == 8'd120) cst_q <= CACS;
-          if (tn == 8'd133 && ab_tci_q) tci_q <= 1'b1;
+          if (tn == 8'd133 && ab_tci_q) tci_q <= imask_q[5];
         end
       end
 
@@ -472,7 +472,7 @@ module m20_gpib #(
           unique case (cmd[4:0])
             5'h11: if (cst_q == CACS) begin                   // GIDL
                      cst_q <= CIDS;
-                     tci_q <= 1'b1;
+                     tci_q <= imask_q[5];
                    end
             5'h13: begin                                      // RSTI
                      err_f_q <= 1'b0;
@@ -482,25 +482,25 @@ module m20_gpib #(
                    end
             5'h14, 5'h16: if (cic) begin                      // GSEC, GTSB
                      cst_q   <= CSBS;
-                     tci_q   <= 1'b1;
+                     tci_q   <= imask_q[5];
                      t2_on_q <= 1'b1;
                      t2_q    <= 6'd0;
                      tcnt_q  <= tout_q;
                      if (!cmd[1]) evcnt_q <= evc_q;
                    end
-            5'h17: begin ren_q <= 1'b0; tci_q <= 1'b1; end    // SLOC
-            5'h18: begin ren_q <= 1'b1; tci_q <= 1'b1; end    // SREM
+            5'h17: begin ren_q <= 1'b0; tci_q <= imask_q[5]; end    // SLOC
+            5'h18: begin ren_q <= 1'b1; tci_q <= imask_q[5]; end    // SREM
             5'h1A, 5'h1C, 5'h1D:                              // TCNTR, TCAS, TCSY
                    if (cmd[2] ? cst_q == CSBS : cst_q == CIDS) begin
                      cst_q <= CACS;
-                     tci_q <= 1'b1;
+                     tci_q <= imask_q[5];
                      if (cmd[1:0] != 2'b00) tcnt_q <= tout_q;
                    end
             5'h01: wsel_q <= 2'd1;                            // WTOUT
             5'h02: wsel_q <= 2'd2;                            // WEVC
             5'h03, 5'h04, 5'h05, 5'h06, 5'h07, 5'h09, 5'h0A: begin
                      obf_q <= 1'b1;
-                     tci_q <= 1'b1;
+                     tci_q <= imask_q[5];
                      unique case (cmd[3:0])
                        4'h3:    obuf_q <= evcnt_q;
                        4'h4:    obuf_q <= eflag_q;
