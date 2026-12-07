@@ -209,6 +209,7 @@ module tb_ieee;
     io_read8(CTL1, b); check("OBF cleared by the read", b, 8'h00);
     ctl_rd(8'hE7, b); check("bus status ATN, SYC", b, 8'h0A);
     ctl_wr(0, 8'hA0);                              // interrupt mask: TCI
+    check("no TCI from a masked command", dut.u_gpib.ctl_tci, 0);
     ctl_rd(8'hE5, b); check("interrupt mask", b, 8'hA0);
     check("TCI pin", dut.u_gpib.ctl_tci, 1);
     io_write(CTL1, 16'h00F6);                      // GTSB
@@ -305,6 +306,7 @@ module tb_ieee;
     check("ABORT: IFC over", bus_ifc, 0);
     ctl_idle();
     check("ABORT as CIC: no TCI", dut.u_gpib.tci_q, 0);
+    ctl_wr(0, 8'hA0);                              // interrupt mask: TCI
     ctl_wr(1, 8'hF1);                              // GIDL
     io_write(CTL1, 16'h00F9);
     tcy_wait(131);
