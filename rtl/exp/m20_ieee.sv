@@ -1,5 +1,5 @@
-// G0220 IEEE-488 card: i8292 controller, i8291A talker/listener (m20_gpib,
-// empty bus) and a slave i8259A whose INT drives *COMVI1 (master IR1).
+// G0220 IEEE-488 card: i8292 controller, i8291A talker/listener (m20_gpib)
+// and a slave i8259A whose INT drives *COMVI1 (master IR1).
 //
 // Decode: A15-A11 = 0, A8 = 1, A7-A5 picks the chip; A9, A10, A4, A0 are
 // not decoded.  These are the mainboard's open U21 outputs O0, O3, O5.
@@ -29,7 +29,18 @@ module m20_ieee #(
   output logic [15:0] pic_rdata,      // also the vector word in an acknowledge
   input  logic        pic_inta_n,
   input  logic [2:0]  cas,
-  output logic        comvi1
+  output logic        comvi1,
+  // Other devices on the bus (m20_gpib)
+  output logic        bus_atn,
+  output logic        bus_ifc,
+  output logic        bus_src,
+  output logic [7:0]  bus_dio,
+  output logic        bus_eoi,
+  input  logic        bus_lstn,
+  input  logic        bus_dav,
+  input  logic [7:0]  bus_din,
+  input  logic        bus_ein,
+  output logic        bus_dac
 );
 
   logic strobe, board;
@@ -45,7 +56,8 @@ module m20_ieee #(
   logic tl_int, tci, spi, obfi, ibfi;
   m20_gpib #(.CLK_MHZ(CLK_MHZ)) u_gpib (
     .clk, .rst_n, .cs_tl, .cs_ctl, .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
-    .rdata, .tl_int, .ctl_tci(tci), .ctl_spi(spi), .ctl_obfi(obfi), .ctl_ibfi(ibfi)
+    .rdata, .tl_int, .ctl_tci(tci), .ctl_spi(spi), .ctl_obfi(obfi), .ctl_ibfi(ibfi),
+    .bus_atn, .bus_ifc, .bus_src, .bus_dio, .bus_eoi, .bus_lstn, .bus_dav, .bus_din, .bus_ein, .bus_dac
   );
 
   logic irq;

@@ -13,8 +13,8 @@
 //
 // Keys: +keys=<text> is typed once the disk has been quiet for +kquiet
 // clocks after the ROM was left (US PC legends, shifted ones with Shift;
-// '~' = RETURN, '`' = wait 1 s, then until the disks are quiet; a RETURN is
-// added at the end).  +keysfile=<file> reads
+// '~' = RETURN, '`' = wait 1 s, then until the disks are quiet, '|' = plug
+// in the IEEE-488 device; a RETURN is added at the end).  +keysfile=<file> reads
 // the text from a file.  +layout=<n> sets the keyboard national code.  The run then continues for
 // +kpost clocks after the last key, or until the disk is quiet again.
 //
@@ -24,11 +24,13 @@
 //   the slot expected, then end)  +img=<file> +out=<dir> +maxclk=<n> +cfg=<n> +za=<n> +spare1=<n>
 //   +hd=<file> (hard disk 0 image)  +imgb=<file> (drive 1 image)
 //   +ext=<file> (extension ROM, up to 48 KB)  +ieee +twin +sound (cards fitted; +sound logs PSG writes)
+//   +gpibdev=<addr> (an IEEE-488 device on the card's bus; +gpibmsg=<text> its reply, +gpiblate)
 //   +bootkey=<c> (key pressed when the ROM first reads the keyboard data port)
 //   +stoppc=<hex> (end the run, passing, at the first IF1 of <seg>offset, e.g. 74010)
 //   +dumpmem=<clk> (DRAM dump at the first /SEGT after clk) +dumpend (DRAM dump at the end)
 //   +watchw=<hex> (log writes to one DRAM word)
 //   +pctrace=<from> +pcto=<to> (IF1 and data read trace window, clocks)  +iolog=<from> (I/O log)
+//   +ieeelog (I/O log of the IEEE-488 card's ports only)
 //   +rom20 (labels off: ROM 2.0 has other addresses)
 //   +apb=<file> (APB card fitted, apb.rom) +apbkeys=<text> (typed +apbkdelay clocks
 //   after the first /NMI, the ROM's card probe); the 8086 start counts as leaving
@@ -138,9 +140,13 @@ module tb_core;
   logic ce_pix, hsync, vsync, hblank, vblank, beep, led_fdd, ser_txd, ser_rts_n, ser_dtr_n;
   logic [7:0] vid_r, vid_g, vid_b;
   logic [9:0] snd_l, snd_r;
+  logic gpib_atn, gpib_ifc, gpib_src, gpib_eoi, gpib_dac, gpib_lstn, gpib_dav, gpib_ein;
+  logic [7:0] gpib_dout, gpib_din;
   m20_core dut (
     .clk(clk), .rst_n(rst_n), .cfg_code(cfg), .cfg_za(za), .cfg_spare1(spare1),
     .cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .cfg_sound(cfg_sound), .ser_sel(ser_sel),
+    .gpib_atn, .gpib_ifc, .gpib_src, .gpib_dout, .gpib_eoi, .gpib_lstn, .gpib_dav, .gpib_din,
+    .gpib_ein, .gpib_dac,
     .rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data), .rom_ext(rom_ext), .rom_slot(rom_slot),
     .rom_start(rom_start), .rom_pick(rom_pick), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
     .apb_fitted(apb_fitted), .apb_ld_we(apb_ld_we), .apb_ld_addr(apb_ld_addr),
@@ -179,6 +185,10 @@ module tb_core;
   longint pctrace_from = -1, pctrace_to = -1;
   bit     labels = 1;
   longint iolog_from = -1;
+  bit     ieeelog = 0;                       // +ieeelog: I/O to the IEEE-488 card only
+  function automatic bit ieee_port(input logic [15:0] a);
+    return a[15:11] == 5'd0 && a[8] && (a[7:5] == 3'b000 || a[7:5] == 3'b011 || a[7:5] == 3'b101);
+  endfunction
   int     errors = 0;
   bit     done = 0;
   bit     stop_hit = 0;
@@ -342,7 +352,7 @@ module tb_core;
   always @(posedge clk) if (rst_n) begin
     clk_n++;
     if (p_ds && !ds_n && !c_rw) c_wdata = ad;
-    if (!p_ds && ds_n && c_st == ST_IO && iolog_from >= 0 && clk_n >= iolog_from && !c_rw)
+    if (!p_ds && ds_n && c_st == ST_IO && !c_rw && (iolog_from >= 0 && clk_n >= iolog_from || ieeelog && ieee_port(c_addr)))
       io_event($sformatf("OUT %04h <- %04h", c_addr, c_wdata));
     if (!p_ds && ds_n && c_st == ST_IO && !c_rw && c_addr == 16'h0051) begin
       ser_seen[4] = {ser_seen[4], string'(c_wdata[7:0])};
@@ -361,7 +371,7 @@ module tb_core;
     if (dut.u_mb.cpu_clk_rise && dut.u_mb.u58.bus_done && c_rw) begin
       logic [15:0] got;
       got = dut.u_mb.ad_q;
-      if (c_st == ST_IO && iolog_from >= 0 && clk_n >= iolog_from) io_event($sformatf("IN  %04h -> %04h", c_addr, got));
+      if (c_st == ST_IO && (iolog_from >= 0 && clk_n >= iolog_from || ieeelog && ieee_port(c_addr))) io_event($sformatf("IN  %04h -> %04h", c_addr, got));
       if (c_st == ST_IO && c_addr == 16'h00A1 && !kbd_read_seen) begin
         kbd_read_seen = 1;
         $display("[%9.3f ms] first keyboard data read", ms());
@@ -494,6 +504,67 @@ module tb_core;
       end
     end
     p_segt_n = dut.u_mb.segt_n_q;
+  end
+
+  // ---- IEEE-488 instrument (+gpibdev=<addr>) ----
+  // Listens and talks at one primary address: data it is sent is logged a
+  // line at a time; as talker it sends +gpibmsg (default below, '~' = CR LF)
+  // from the start at each MTA, EOI with the last byte; in serial poll mode
+  // it sends status 0x01.  Commands are accepted whenever ATN is true.
+  // With +gpiblate it is plugged in at a '|' in the keys.
+  int    gp_addr = -1, gp_tx = 0, gp_n_rx = 0, gp_n_tx = 0;
+  string gp_msg = "M20 IEEE-488 OK\r\n", gp_line = "", gp_got = "";
+  bit    gp_lad = 0, gp_tad = 0, gp_spe = 0, gp_sp_done = 0, gp_on = 0;
+  initial begin
+    string m;
+    void'($value$plusargs("gpibdev=%d", gp_addr));
+    gp_on = gp_addr >= 0 && !$test$plusargs("gpiblate");
+    if ($value$plusargs("gpibmsg=%s", m)) begin
+      gp_msg = "";
+      foreach (m[i]) gp_msg = {gp_msg, m[i] == "~" ? "\r\n" : string'(m[i])};
+    end
+    if (gp_addr >= 0) $display("tb_core: IEEE-488 device at address %0d", gp_addr);
+  end
+  assign gpib_lstn = gp_on && (gpib_atn || gp_lad);
+  always_comb begin
+    gpib_dav = gp_on && gp_tad && !gpib_atn && (gp_spe ? !gp_sp_done : gp_tx < gp_msg.len());
+    gpib_din = gp_spe ? 8'h01 : gp_tx < gp_msg.len() ? gp_msg[gp_tx] : 8'h00;
+    gpib_ein = !gp_spe && gp_tx == gp_msg.len() - 1;
+  end
+  always @(posedge clk) if (gp_on) begin
+    if (gpib_ifc && (gp_lad || gp_tad)) begin
+      $display("[%9.3f ms] gpib IFC", ms());
+      gp_lad <= 0; gp_tad <= 0; gp_spe <= 0;
+    end
+    if (gpib_src && gpib_atn) begin
+      logic [6:0] c;
+      c = gpib_dout[6:0];
+      $display("[%9.3f ms] gpib cmd %02h", ms(), c);
+      if (c == 7'h3F) gp_lad <= 0;
+      if (c == 7'h5F) gp_tad <= 0;
+      if (c == 7'h18) begin gp_spe <= 1; gp_sp_done <= 0; end
+      if (c == 7'h19) gp_spe <= 0;
+      if (c[6:5] == 2'b01 && c[4:0] == 5'(gp_addr)) gp_lad <= 1;
+      if (c[6:5] == 2'b10 && c[4:0] != 5'h1F) begin
+        gp_tad <= c[4:0] == 5'(gp_addr);
+        gp_tx  <= 0;
+        gp_sp_done <= 0;
+      end
+    end else if (gpib_src && gp_lad) begin
+      gp_n_rx++;
+      gp_got = {gp_got, string'(gpib_dout)};
+      if (gpib_dout != 8'h0A && gpib_dout != 8'h0D) gp_line = {gp_line, string'(gpib_dout)};
+      if (gpib_dout == 8'h0A || gpib_eoi) begin
+        $display("[%9.3f ms] gpib device got \"%s\"%s", ms(), gp_line, gpib_eoi ? string'(" EOI") : string'(""));
+        gp_line = "";
+      end
+    end
+    if (gpib_dac) begin
+      gp_n_tx++;
+      $display("[%9.3f ms] gpib device sent %02h%s", ms(), gpib_din, gpib_ein ? string'(" EOI") : string'(""));
+      if (gp_spe) gp_sp_done <= 1;
+      else        gp_tx <= gp_tx + 1;
+    end
   end
 
   // I/O log: runs of identical accesses (polling) print once with a count
@@ -679,6 +750,11 @@ module tb_core;
         $display("[%9.3f ms] waiting for the disks to be quiet", ms());
         repeat (48_000_000) @(posedge clk);
         while (clk_n - last_disk <= kquiet && clk_n < maxclk) @(posedge clk);
+        continue;
+      end
+      if (s[i] == "|" && gp_addr >= 0) begin
+        $display("[%9.3f ms] IEEE-488 device plugged in", ms());
+        gp_on = 1;
         continue;
       end
       if (s[i] == "^" && apb_fitted) begin
@@ -892,6 +968,7 @@ module tb_core;
     kpost = 64'd240_000_000;                // 5 s after the last key
     void'($value$plusargs("kpost=%d", kpost));
     void'($value$plusargs("iolog=%d", iolog_from));
+    ieeelog = $test$plusargs("ieeelog");
     labels = !$test$plusargs("rom20");
     cfg_ieee = $test$plusargs("ieee");
     cfg_twin = $test$plusargs("twin");
@@ -1046,6 +1123,7 @@ module tb_core;
     ser_check();
     if ($test$plusargs("dumpend")) $writememh({out_dir, "/dram_end.hex"}, u_sdram.mem);
 
+    if (gp_addr >= 0) $display("gpib device: %0d bytes received, %0d sent", gp_n_rx, gp_n_tx);
     $display("end (%s): %0d clocks (%.3f s machine time), %0d frames, %0d IF1, last IF1 <%02h>%04h",
              end_reason, clk_n, real'(clk_n) / 48.0e6, frames, n_if1, last_pc[22:16], last_pc[15:0]);
     $display("     disk: %0d LBA reads, %0d LBA writes, %0d hps reads, %0d hps writes; DRAM %0d rd %0d wr",

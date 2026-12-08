@@ -15,8 +15,23 @@ module tb_ieee;
 
   m20_ieee dut (
     .clk, .rst_n, .en, .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
-    .cs(cs8), .rdata(rdata8), .cs16, .pic_rdata(slave_word), .pic_inta_n, .cas, .comvi1
+    .cs(cs8), .rdata(rdata8), .cs16, .pic_rdata(slave_word), .pic_inta_n, .cas, .comvi1,
+    .bus_atn, .bus_ifc, .bus_src, .bus_dio, .bus_eoi, .bus_dac, .bus_lstn, .bus_dav, .bus_din, .bus_ein
   );
+
+  // Another device on the bus, byte level; absent until bus_lstn or bus_dav.
+  logic       bus_atn, bus_ifc, bus_src, bus_eoi, bus_dac;
+  logic       bus_lstn = 1'b0, bus_dav = 1'b0, bus_ein = 1'b0;
+  logic [7:0] bus_dio, bus_din = 8'h00, src_d;
+  logic       src_atn, src_eoi;
+  int         n_src = 0, n_dac = 0;
+  always @(posedge clk) begin
+    if (bus_src) begin
+      n_src++;
+      {src_d, src_atn, src_eoi} <= {bus_dio, bus_atn, bus_eoi};
+    end
+    if (bus_dac) n_dac++;
+  end
 
   m20_pic u_master (
     .clk, .rst_n, .cs_pic, .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
@@ -58,10 +73,19 @@ module tb_ieee;
     clocks(48 * n);
   endtask
 
+  // 8292 tCY at 4 MHz: 3.75 us.
+  task automatic tcy_wait(input int n);
+    clocks(180 * n);
+  endtask
+
+  task automatic ctl_idle();
+    do clocks(1); while (dut.u_gpib.busy_q || dut.u_gpib.ibf_q);
+  endtask
+
   // 8292 write, then wait for it to complete.
   task automatic ctl_wr(input bit a0, input logic [7:0] d);
     io_write(a0 ? CTL1 : CTL0, {8'h00, d});
-    us_wait(101);
+    ctl_idle();
   endtask
 
   // 8292 register read through a utility command.
@@ -103,7 +127,7 @@ module tb_ieee;
     en = 1'b1;
 
     // ---- 8291A ----
-    us_wait(100);                                  // 8292 power-on IFC
+    ctl_idle();                                    // 8292 power-on ABORT
     io_read8(tl(1), b); check("ISR1 idle", b, 8'h00);
     io_read8(tl(2), b); check("ISR2 idle", b, 8'h00);
     io_read8(tl(4), b); check("address status idle", b, 8'h00);
@@ -171,19 +195,31 @@ module tb_ieee;
     io_read8(CTL0, b); check("8292 output buffer", b, 8'h00);
     io_write(CTL1, 16'h00E6);                      // RCST
     io_read8(CTL1, b); check("IBF while busy", b, 8'h02);
-    us_wait(101);
+    tcy_wait(22);
+    io_read8(CTL1, b); check("IBF until 24 tCY", b, 8'h02);
+    tcy_wait(3);
+    io_read8(CTL1, b); check("IBF clear after 24 tCY", b, 8'h00);
+    tcy_wait(50);
+    io_read8(CTL1, b); check("no OBF before 77 tCY", b, 8'h00);
+    tcy_wait(4);
     io_read8(CTL1, b); check("OBF", b, 8'h01);
+    ctl_idle();
     check("TCI pin masked", dut.u_gpib.ctl_tci, 0);
     io_read8(CTL0, b); check("controller status CACS, SYC", b, 8'h48);
     io_read8(CTL1, b); check("OBF cleared by the read", b, 8'h00);
     ctl_rd(8'hE7, b); check("bus status ATN, SYC", b, 8'h0A);
     ctl_wr(0, 8'hA0);                              // interrupt mask: TCI
+    check("no TCI from a masked command", dut.u_gpib.ctl_tci, 0);
     ctl_rd(8'hE5, b); check("interrupt mask", b, 8'hA0);
     check("TCI pin", dut.u_gpib.ctl_tci, 1);
     io_write(CTL1, 16'h00F6);                      // GTSB
+    tcy_wait(8);
     check("TCI drops at a command", dut.u_gpib.ctl_tci, 0);
-    us_wait(101);
+    tcy_wait(90);
+    check("no TCI before 100 tCY", dut.u_gpib.ctl_tci, 0);
+    tcy_wait(3);
     check("TCI after GTSB", dut.u_gpib.ctl_tci, 1);
+    ctl_idle();
     ctl_rd(8'hE6, b); check("controller status CSBS", b, 8'h88);
     ctl_rd(8'hE7, b); check("bus status ATN off", b, 8'h08);
     ctl_wr(1, 8'hFD);                              // TCSY
@@ -195,19 +231,20 @@ module tb_ieee;
     ctl_wr(1, 8'hF1);                              // GIDL
     ctl_rd(8'hE6, b); check("GIDL: CIDS", b, 8'h08);
     io_write(CTL1, 16'h00FC);                      // TCAS, not in standby
-    us_wait(101);
+    ctl_idle();
     check("TCAS ignored, no TCI", dut.u_gpib.ctl_tci, 0);
     ctl_wr(1, 8'hFA);                              // TCNTR
     check("TCNTR: TCI", dut.u_gpib.ctl_tci, 1);
     ctl_rd(8'hE6, b); check("TCNTR: CACS", b, 8'h48);
 
-    // Standby time out: TOUT2 after 2 x 113 us without EOI.
+    // Standby time out: TOUT2 after 2 x 45 tCY without EOI, counted from
+    // GTSB's TCI (100 tCY); RERF samples at 47 tCY, ends at 67.
     ctl_wr(1, 8'hE1);                              // WTOUT
     ctl_wr(0, 8'h02);
-    ctl_wr(1, 8'hF6);
-    us_wait(230);
+    ctl_wr(1, 8'hF6);                              // ends 18 tCY after TCI
+    ctl_rd(8'hE4, b); check("no TOUT2 at 65 tCY", b, 8'h00);
     ctl_rd(8'hE4, b); check("error flag TOUT2", b, 8'h02);
-    ctl_rd(8'hE9, b); check("time out status: wrapped, one count on", b, 8'hFF);
+    ctl_rd(8'hE9, b); check("time out status: wrapped, two counts on", b, 8'hFE);
     io_read8(CTL1, b); check("TOUT2 masked: no ERR", b, 8'h00);
     ctl_wr(1, 8'hF3);                              // RSTI
     ctl_rd(8'hE4, b); check("RSTI clears error flags", b, 8'h00);
@@ -216,7 +253,7 @@ module tb_ieee;
     ctl_wr(0, 8'hE0);                              // interrupt mask: SPI TCI
     ctl_wr(1, 8'hFD);
     ctl_wr(1, 8'hF6);
-    us_wait(230);
+    tcy_wait(80);
     io_read8(CTL1, b); check("ERR", b, 8'h40);
     check("SPI on ERR", dut.u_gpib.ctl_spi, 1);
     ctl_wr(1, 8'h4B);                              // IACK ERR
@@ -233,18 +270,51 @@ module tb_ieee;
     ctl_wr(1, 8'h2B);                              // IACK SRQ
     io_read8(CTL1, b); check("IACK clears SRQ", b, 8'h00);
 
-    // RST: pins pulse, IBF held through IFC.
+    // RST: SPI high to 52 tCY, IFC 101-174, CACS at 179, no TCI.
     io_write(CTL1, 16'h00F2);
-    us_wait(105);
-    check("RST pulses TCI", dut.u_gpib.ctl_tci, 1);
-    check("RST pulses SPI", dut.u_gpib.ctl_spi, 1);
-    us_wait(20);
-    check("pulse over", dut.u_gpib.ctl_tci, 0);
-    io_read8(CTL1, b); check("IBF through IFC", b, 8'h02);
-    us_wait(80);
-    io_read8(CTL1, b); check("RST done", b, 8'h00);
+    tcy_wait(2);
+    check("RST: SPI high", dut.u_gpib.ctl_spi, 1);
+    check("RST: no TCI", dut.u_gpib.ctl_tci, 0);
+    tcy_wait(48);
+    check("SPI high to 52 tCY", dut.u_gpib.ctl_spi, 1);
+    tcy_wait(4);
+    check("SPI down", dut.u_gpib.ctl_spi, 0);
+    io_read8(CTL1, b); check("RST: IBF clear", b, 8'h00);
+    tcy_wait(44);
+    check("no IFC before 101 tCY", bus_ifc, 0);
+    tcy_wait(3);
+    check("IFC", bus_ifc, 1);
+    check("IFC: not CIC", bus_atn, 0);
+    tcy_wait(70);
+    check("IFC to 174 tCY", bus_ifc, 1);
+    tcy_wait(9);
+    check("IFC over, ATN", {bus_ifc, bus_atn}, 2'b01);
+    ctl_idle();
+    check("still no TCI", dut.u_gpib.tci_q, 0);
     ctl_rd(8'hE5, b); check("RST clears the interrupt mask", b, 8'h00);
     ctl_rd(8'hE6, b); check("RST: CACS", b, 8'h48);
+
+    // ABORT: IFC 42-115 tCY, CACS at 120; TCI at 133 only from idle.
+    io_write(CTL1, 16'h00F9);
+    tcy_wait(40);
+    check("no IFC before 42 tCY", bus_ifc, 0);
+    tcy_wait(3);
+    check("ABORT: IFC", bus_ifc, 1);
+    tcy_wait(70);
+    check("IFC to 115 tCY", bus_ifc, 1);
+    tcy_wait(3);
+    check("ABORT: IFC over", bus_ifc, 0);
+    ctl_idle();
+    check("ABORT as CIC: no TCI", dut.u_gpib.tci_q, 0);
+    ctl_wr(0, 8'hA0);                              // interrupt mask: TCI
+    ctl_wr(1, 8'hF1);                              // GIDL
+    io_write(CTL1, 16'h00F9);
+    tcy_wait(131);
+    check("no TCI before 133 tCY", dut.u_gpib.tci_q, 0);
+    tcy_wait(3);
+    check("ABORT from idle: TCI", dut.u_gpib.tci_q, 1);
+    ctl_idle();
+    ctl_rd(8'hE6, b); check("ABORT: CACS", b, 8'h48);
 
     // PCOS IEEE.SAV start: probe IBF, RST, GTSB, 8291A in ton, BO.
     io_read8(CTL1, b); check("probe IBF clear", b[1], 0);
@@ -265,6 +335,48 @@ module tb_ieee;
     do io_read8(CTL1, b); while (b[1]);
     ctl_wr(0, 8'h00);
 
+    // ---- a device on the bus ----
+    n_src = 0;
+    check("no ATN in standby", bus_atn, 0);
+    ctl_wr(1, 8'hFD);                              // TCSY
+    check("ATN", bus_atn, 1);
+    bus_lstn = 1'b1;
+    io_write(tl(0), 16'h0025);                     // MLA 5
+    check("command on the bus", {n_src, src_d, src_atn, src_eoi}, {32'd1, 8'h25, 1'b1, 1'b0});
+    io_read8(tl(1), b); check("accepted: no ERR, BO waits T1", b, 8'h00);
+    us_wait(4);
+    io_read8(tl(1), b); check("BO after an accepted byte", b, 8'h02);
+    ctl_wr(1, 8'hF6);                              // GTSB
+    io_write(tl(5), 16'h0006);                     // send EOI
+    io_write(tl(0), 16'h0041);
+    check("data byte with EOI", {n_src, src_d, src_atn, src_eoi}, {32'd2, 8'h41, 1'b0, 1'b1});
+    us_wait(4);
+    io_write(tl(0), 16'h0042);
+    check("EOI for one byte only", {n_src, src_d, src_eoi}, {32'd3, 8'h42, 1'b0});
+    bus_lstn = 1'b0;
+    io_write(tl(4), 16'h0040);                     // lon
+    io_read8(tl(1), b);
+    {bus_din, bus_ein, bus_dav} = {8'h4F, 1'b0, 1'b1};
+    clocks(2);
+    check("byte taken", n_dac, 1);
+    {bus_din, bus_ein} = {8'h4B, 1'b1};            // the next one, with EOI
+    io_read8(tl(1), b); check("BI", b, 8'h01);
+    us_wait(5);
+    check("held until data in is read", n_dac, 1);
+    io_read8(tl(0), b); check("data in from the bus", b, 8'h4F);
+    clocks(2);
+    bus_dav = 1'b0;
+    check("next byte taken", n_dac, 2);
+    io_read8(tl(1), b); check("BI and END", b, 8'h11);
+    io_read8(tl(0), b); check("last byte", b, 8'h4B);
+    ctl_wr(1, 8'hFD);
+    bus_dav = 1'b1;
+    clocks(2);
+    bus_dav = 1'b0;
+    check("nothing taken with ATN", n_dac, 2);
+    io_write(tl(4), 16'h0080);
+    io_read8(tl(1), b);
+
     // ---- cascade: master as the ROM sets it, slave id 1, vector base 0x40 ----
     io_write(16'h0140, 16'h0022);
     io_write(16'h0142, 16'h0000);
@@ -281,7 +393,7 @@ module tb_ieee;
     // TCI unmasked; SREM: TCI falls, rises at the end -> IR1 -> COMVI1 -> master IR1.
     ctl_wr(0, 8'hA0);
     io_write(CTL1, 16'h00F8);
-    us_wait(101);
+    tcy_wait(80);
     check("slave INT on TCI", comvi1, 1);
     check("master INT", pic_int, 1);
     inta_cycle(id, lw);
@@ -300,7 +412,7 @@ module tb_ieee;
     // Card out: no request reaches the master.
     en = 1'b0;
     io_write(CTL1, 16'h00F8);
-    us_wait(101);
+    tcy_wait(80);
     check("no COMVI1 with the card out", comvi1, 0);
 
     finish();
