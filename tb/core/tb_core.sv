@@ -555,13 +555,13 @@ module tb_core;
       gp_got = {gp_got, string'(gpib_dout)};
       if (gpib_dout != 8'h0A && gpib_dout != 8'h0D) gp_line = {gp_line, string'(gpib_dout)};
       if (gpib_dout == 8'h0A || gpib_eoi) begin
-        $display("[%9.3f ms] gpib device got \"%s\"%s", ms(), gp_line, gpib_eoi ? " EOI" : "");
+        $display("[%9.3f ms] gpib device got \"%s\"%s", ms(), gp_line, gpib_eoi ? string'(" EOI") : string'(""));
         gp_line = "";
       end
     end
     if (gpib_dac) begin
       gp_n_tx++;
-      $display("[%9.3f ms] gpib device sent %02h%s", ms(), gpib_din, gpib_ein ? " EOI" : "");
+      $display("[%9.3f ms] gpib device sent %02h%s", ms(), gpib_din, gpib_ein ? string'(" EOI") : string'(""));
       if (gp_spe) gp_sp_done <= 1;
       else        gp_tx <= gp_tx + 1;
     end

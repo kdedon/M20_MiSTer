@@ -166,8 +166,15 @@ INT through an inverter, IR4 IBFI through an inverter, IR5 OBFI.
 
 PCOS's IEEE.SAV finds the card when 8292 IBF reads 0, sends RST and
 GTSB, tells the 8291A from the 8291 by BO after reset, puts it in ton
-and spins on BO, then waits for each 8292 command's TCI interrupt
-(IR1); its SPI handler acknowledges with `status | 0x0B`.
+and spins on BO, then writes the interrupt mask (SPI, TCI, SRQ). It
+waits only for IBF before each byte, so RST's TCI does not matter; it
+never sends GSEC. TCSY, RERF, TCAS, GTSB, SREM and SLOC it waits for by
+their TCI interrupt (IR1), giving up after about 9.5 s; ABORT (ISET IFC)
+it does not wait for. ABORT leaves the 8292 active, so the next
+statement's TCSY is ignored and costs that 9.5 s. Its TCI handler sends
+EOI only while it waits; the SPI handler acknowledges with `status |
+0x0B`. It ignores 8291A ERR: on an empty bus PRINT@ completes and
+INPUT@ ends with a time out.
 
 ## 4. Slave 8259 (`m20_xpic`)
 
