@@ -12,6 +12,10 @@
 #                        (ROM 2.x needs PCOS 2.x: PCOS 1.x calls ROM 1.0 routines)
 #   make BOOT_ROM=f.bin ROM=x   a boot.rom file (8 or 16 KB) instead of a dump build
 #   make CARDS=1         IEEE-488 and twin RS-232 cards fitted
+#   make CFG=6 ROM=2.0f ZA=0 OBJ=obj_20f IMG_SRC=<PCOS 4.1a disk with ieee.sav> \
+#        RUNARGS='+ieee +ieeelog +layout=4 +gpibdev=5 +gpiblate +keysfile=f'
+#                        the IEEE-488 driver from BASIC (ISET, PRINT@, INPUT@,
+#                        POLL), a device at address 5 plugged in at '|' in f
 #   make T0_SRC=...      take track 0 (first 4096 B) from this image
 #   make APB=1 APBKEYS=y IMG_SRC=.../msdos2_0.img ROM=2.0f ZA=0 ...
 #                        APB 1086 card fitted (apb.rom built by make_apb_rom.sh;

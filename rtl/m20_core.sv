@@ -38,6 +38,19 @@ module m20_core (
   input  logic             cfg_speech,    // speech card fitted
   input  logic [1:0]       ser_sel,       // UART on: 0 mainboard J7, 1 twin A, 2 twin B
 
+  // Other IEEE-488 devices at byte level (m20_gpib); tie the inputs Low
+  // for an empty bus
+  output logic             gpib_atn,
+  output logic             gpib_ifc,
+  output logic             gpib_src,
+  output logic [7:0]       gpib_dout,
+  output logic             gpib_eoi,
+  input  logic             gpib_lstn,
+  input  logic             gpib_dav,
+  input  logic [7:0]       gpib_din,
+  input  logic             gpib_ein,
+  output logic             gpib_dac,
+
   // ROM download: boot image into slot rom_slot (rom_ext = 0) or extension
   // ROM (rom_ext = 1).  Boot slots: 0 ROM 2.x, 1 ROM 1.x.
   input  logic             rom_wr,
@@ -218,7 +231,9 @@ module m20_core (
   m20_ieee u_ieee (
     .clk, .rst_n, .en(cfg_ieee), .io_rd, .io_wr, .io_rd_end, .io_wr_end, .io_addr, .io_wdata,
     .cs(ieee_cs), .rdata(ieee_rdata), .cs16(ieee_cs16), .pic_rdata(ieee_pic),
-    .pic_inta_n, .cas(pic_cas), .comvi1
+    .pic_inta_n, .cas(pic_cas), .comvi1,
+    .bus_atn(gpib_atn), .bus_ifc(gpib_ifc), .bus_src(gpib_src), .bus_dio(gpib_dout), .bus_eoi(gpib_eoi),
+    .bus_lstn(gpib_lstn), .bus_dav(gpib_dav), .bus_din(gpib_din), .bus_ein(gpib_ein), .bus_dac(gpib_dac)
   );
 
   m20_twin u_twin (
