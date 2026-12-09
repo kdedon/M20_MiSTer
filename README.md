@@ -18,6 +18,14 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 - Optional APB 1086 8086 card (MS-DOS 2.0, needs boot ROM 2.0d or 2.0f).
 - Optional SP0256-AL2 speech card (Scott Baker's board, port 0x41).
 
+## Screenshots
+
+<table>
+<tr><td><img src="docs/img/screens/startrek.png" width="400"><br>Star Trek</td><td><img src="docs/img/screens/olitest.png" width="400"><br>olitest diagnostic</td></tr>
+<tr><td><img src="docs/img/screens/pcos41a.png" width="400"><br>PCOS 4.1a, 512 KB</td><td><img src="docs/img/screens/pcos20h_vl.png" width="400"><br>PCOS 2.0h directory listing</td></tr>
+<tr><td><img src="docs/img/screens/apb_msdos_basic.png" width="400"><br>MS-DOS 2.0 and BASIC-86 on the APB 8086 card</td><td><img src="docs/img/screens/ieee_basic.png" width="400"><br>BASIC 4.0 IEEE-488 statements</td></tr>
+</table>
+
 ## Installation
 
 - Copy `releases/M20_*.rbf` to `_Computer/`.
@@ -124,120 +132,17 @@ Change the boot ROM, configuration, jumpers or cards, then reset. Options are ke
 
 ## Keyboard
 
-OSD Keyboard selects the layout and the national code the keyboard reports, its SL number: US 4, UK 3, Italian 0, German 1, French 2, Spanish 5, Portuguese 6, Swedish/Finnish 7, Danish 8, Norwegian 11, Swiss French 13, Swiss German 14 (Service Manual keyboard jumper table and SL country list).
+The OSD Keyboard option selects the PC keyboard's country and the national code the keyboard reports (its SL number); the default is US, SL 4. Each PC key sends the M20 key shown below (blue: M20 key number); hatched keys send nothing.
 
-- US, UK: PC keys type their legends under the PCOS ASCII table. UK Shift+3 sends the key PCOS shows as £ under SL 3; there is no ¬, so Shift with the backtick key types a backtick. The M20 draws ~ as ‾.
-- Italian: keys map by position, except , ; . which follow their legends.
-- German: a QWERTZ PC keyboard maps by position. The PCOS 2.0h system disk is saved with SL 15, the original German typewriter layout, where Shift with 1-0 types ; " = % & ( ) _ § /; type `sl 1` there. The M20 has no °, ´, @, \\, \|, [ ] { } ~ or €; AltGr does nothing. The M20 has ' where the PC has ´ and ^ on Shift+#, so ´ types ', ^ and Shift+^ type ^, Shift+# types '.
-- French, Spanish, Portuguese, Swedish/Finnish, Danish, Norwegian, Swiss: keys map by position. A PC legend the M20 has on another key types that key; one it lacks types the M20 character at that position. The key left of 1 types nothing, except on Swiss (§). AltGr does nothing.
-  - French: & $ £ * type their M20 keys, µ types &. The M20 ` is not reachable.
-  - Spanish: ¡ ¿ ` ^ ç type their M20 keys; · types £, ´ ¨ type ° ¡, Ç types §. The M20 ‾ is not reachable.
-  - Portuguese: + * ` ^ type their M20 keys; « » type ` ^, ´ types +, º ª type ã Ã, ~ types °. The M20 õ Õ § are not reachable.
-  - Swedish/Finnish: ´ types @, ¨ types ‾.
-  - Danish, Norwegian: # types £, ¤ types $; Norwegian \\ types ´.
-  - Swiss: ¨ and ° type §.
+![US PC keyboard on the M20](docs/img/kbd_us.png)
 
-Ctrl+Esc is CTRL+RESET, the PCOS logical reset (boot PCOS again). RESET on its own is an ordinary key, and the boot ROM has no reset key: at its prompts use OSD Reset.
+The other layouts are UK (SL 3), Italian (0), German (1), French (2), Spanish (5), Portuguese (6), Swedish/Finnish (7), Danish (8), Norwegian (11), Swiss French (13) and Swiss German (14).
 
-PCOS 1.x selects its table from the reported code. PCOS 2.x and later use the table saved on the system disk; national system disks carry their own country's table.
+Ctrl+Esc is CTRL+RESET, the PCOS logical reset (boot PCOS again). RESET on its own is an ordinary key, and the boot ROM has no reset key: at its prompts use OSD Reset. Under MS-DOS, Tab+Esc (COMMAND+RESET) returns to the Z8001 and restarts it.
 
-| PC key | M20 key |
-|---|---|
-| Esc | RESET |
-| Tab | COMMAND |
-| F1 (and \\ on Italian) | S1 |
-| Backspace or F2 | S2 |
-| Left Alt or ISO <> | < > (Italian and national layouts), \\ \| (US, UK) |
-| Keypad | Keypad |
+PCOS 1.x selects its table from the reported code. PCOS 2.x and later use the table saved on the system disk.
 
-Under MS-DOS, Tab+Esc (COMMAND+RESET) returns to the Z8001 and restarts it.
-
-### Keyboard maps
-
-The M20 key each PC key sends, by M20 key number (Italian layout; blue where the national layouts differ):
-
-![PC keyboard to M20 keys](docs/img/kbd_pc_map.png)
-
-The M20 keyboard with the PC key that sends each key:
-
-![M20 keyboard with PC keys](docs/img/kbd_m20_map.png)
-
-Per layout: what each PC key types, and the M20 keyboard with that country's characters (red: no PC key types it).
-
-<details><summary>US (SL 4)</summary>
-
-![US PC keyboard](docs/img/kbd_pc_us.svg)
-![US M20 keyboard](docs/img/kbd_m20_us.svg)
-
-</details>
-<details><summary>UK (SL 3)</summary>
-
-![UK PC keyboard](docs/img/kbd_pc_uk.svg)
-![UK M20 keyboard](docs/img/kbd_m20_uk.svg)
-
-</details>
-<details><summary>Italian (SL 0)</summary>
-
-![Italian PC keyboard](docs/img/kbd_pc_it.svg)
-![Italian M20 keyboard](docs/img/kbd_m20_it.svg)
-
-</details>
-<details><summary>German (SL 1)</summary>
-
-![German PC keyboard](docs/img/kbd_pc_de.svg)
-![German M20 keyboard](docs/img/kbd_m20_de.svg)
-
-</details>
-<details><summary>French (SL 2)</summary>
-
-![French PC keyboard](docs/img/kbd_pc_fr.svg)
-![French M20 keyboard](docs/img/kbd_m20_fr.svg)
-
-</details>
-<details><summary>Spanish (SL 5)</summary>
-
-![Spanish PC keyboard](docs/img/kbd_pc_es.svg)
-![Spanish M20 keyboard](docs/img/kbd_m20_es.svg)
-
-</details>
-<details><summary>Portuguese (SL 6)</summary>
-
-![Portuguese PC keyboard](docs/img/kbd_pc_pt.svg)
-![Portuguese M20 keyboard](docs/img/kbd_m20_pt.svg)
-
-</details>
-<details><summary>Swedish/Finnish (SL 7)</summary>
-
-![Swedish/Finnish PC keyboard](docs/img/kbd_pc_se.svg)
-![Swedish/Finnish M20 keyboard](docs/img/kbd_m20_se.svg)
-
-</details>
-<details><summary>Danish (SL 8)</summary>
-
-![Danish PC keyboard](docs/img/kbd_pc_dk.svg)
-![Danish M20 keyboard](docs/img/kbd_m20_dk.svg)
-
-</details>
-<details><summary>Norwegian (SL 11)</summary>
-
-![Norwegian PC keyboard](docs/img/kbd_pc_no.svg)
-![Norwegian M20 keyboard](docs/img/kbd_m20_no.svg)
-
-</details>
-<details><summary>Swiss French (SL 13)</summary>
-
-![Swiss French PC keyboard](docs/img/kbd_pc_chf.svg)
-![Swiss French M20 keyboard](docs/img/kbd_m20_chf.svg)
-
-</details>
-<details><summary>Swiss German (SL 14)</summary>
-
-![Swiss German PC keyboard](docs/img/kbd_pc_chd.svg)
-![Swiss German M20 keyboard](docs/img/kbd_m20_chd.svg)
-
-</details>
-
-Sources: M20 key positions and numbers from the PCOS System Programmer's Guide 3.0, Fig. 12-2 "Raw Key Codes"; characters per country from the PCOS 2.0h and 3.0e system disks (`kb.all` keyboard tables, identical in both for these layouts, and the national glyphs of `font.all`); the PC side from `rtl/periph/m20_kbd.sv`. `scripts/gen_kbd_img.py --png` regenerates the pictures, `--check` fails when they are stale.
+Sources: Service Manual (SL codes), PCOS System Programmer's Guide 3.0 (raw key codes) and the PCOS 2.0h/3.0e keyboard tables; `scripts/gen_kbd_img.py --png` regenerates the picture from `rtl/periph/m20_kbd.sv`.
 
 ## Sound card
 
