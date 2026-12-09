@@ -2,7 +2,7 @@
 """Keyboard map pictures for the docs, drawn from the tables in m20_kbd.sv.
 
   gen_kbd_img.py           write docs/img/kbd_*.svg
-  gen_kbd_img.py --png     also render the two map pictures to PNG at 2x
+  gen_kbd_img.py --png     also render the US and map pictures to PNG at 2x
                            (headless Firefox; shrunk with Pillow if present)
   gen_kbd_img.py --check   fail if the RTL tables changed shape or an SVG is stale
 """
@@ -25,8 +25,8 @@ OUT = os.path.join(ROOT, 'docs', 'img')
 SHAPE = {'base': 71, 'positional': 10, 'english': 48, 'fixups': 19,
          'modifiers': 5, 'layouts': 12}
 
-# Only these get a PNG; the docs show the rest as SVG.
-PNGS = ('kbd_pc_map.svg', 'kbd_m20_map.svg')
+# Only these get a PNG.
+PNGS = ('kbd_us.svg', 'kbd_pc_map.svg', 'kbd_m20_map.svg')
 
 FILE_ID = {'US': 'us', 'UK': 'uk', 'Italian': 'it', 'German': 'de',
            'French': 'fr', 'Spanish': 'es', 'Portuguese': 'pt',
@@ -205,10 +205,10 @@ def m20_keys():
     return keys
 
 
-# PC 105-key ISO keyboard: (name, PS/2 set 2 code, 0x100 = E0 prefix,
-# None = never mapped), positions in key pitches.  The ANSI \ above Enter
-# has the same code as the ISO key left of Enter.
-def pc_keys():
+# PC 105-key ISO keyboard, or 104-key ANSI with ansi set: (name, PS/2 set 2
+# code, 0x100 = E0 prefix, None = never mapped), positions in key pitches.
+# The ANSI \ above Enter has the same code as the ISO key left of Enter.
+def pc_keys(ansi=False):
     keys = []
 
     def row(y, x, items):
@@ -230,13 +230,17 @@ def pc_keys():
         + [('[', 0x54), (']', 0x5B)])
     row(3.5, 0, [('Caps', 0x58, 1.75)] + [(c, k) for c, k in zip(
         'ASDFGHJKL', [0x1C, 0x1B, 0x23, 0x2B, 0x34, 0x33, 0x3B, 0x42, 0x4B])]
-        + [(';', 0x4C), ("'", 0x52), ('\\', 0x5D)])
-    keys.append(dict(name='Enter', code=0x5A, x=13.5, y=2.5, w=1.5, low=(13.75, 1.25)))
-    row(4.5, 0, [('Shift', 0x12, 1.25), ('<>', 0x61)] + [(c, k) for c, k in zip(
+        + [(';', 0x4C), ("'", 0x52)] + ([('Enter', 0x5A, 2.25)] if ansi else [('\\', 0x5D)]))
+    if ansi:
+        row(2.5, 13.5, [('\\', 0x5D, 1.5)])
+    else:
+        keys.append(dict(name='Enter', code=0x5A, x=13.5, y=2.5, w=1.5, low=(13.75, 1.25)))
+    left = [('Shift', 0x12, 2.25)] if ansi else [('Shift', 0x12, 1.25), ('<>', 0x61)]
+    row(4.5, 0, left + [(c, k) for c, k in zip(
         'ZXCVBNM', [0x1A, 0x22, 0x21, 0x2A, 0x32, 0x31, 0x3A])]
         + [(',', 0x41), ('.', 0x49), ('/', 0x4A), ('Shift', 0x59, 2.75)])
     row(5.5, 0, [('Ctrl', 0x14, 1.25), ('Win', 0x11F, 1.25), ('Alt', 0x11, 1.25),
-                 ('Space', 0x29, 6.25), ('AltGr', 0x111, 1.25), ('Win', 0x127, 1.25),
+                 ('Space', 0x29, 6.25), ('Alt' if ansi else 'AltGr', 0x111, 1.25), ('Win', 0x127, 1.25),
                  ('Menu', 0x12F, 1.25), ('Ctrl', 0x114, 1.25)])
     row(1.5, 15.25, [('Ins', 0x170), ('Home', 0x16C), ('PgUp', 0x17D)])
     row(2.5, 15.25, [('Del', 0x171), ('End', 0x169), ('PgDn', 0x17A)])
@@ -525,6 +529,47 @@ def pc_layout(r, name, lay):
     return svg.done()
 
 
+def pc_us(r):
+    """US 104-key PC keyboard with what each key sends under SL 4."""
+    u = 56
+    lay = 4
+    lines = [
+        'Big: what the M20 types (top: with Shift), or the M20 key sent. Grey: PC key. '
+        'Blue: M20 key number sent (\u21e7 = with SHIFT).',
+        'Hatched keys send nothing. Tab is COMMAND, held like Shift. '
+        'Ctrl+Esc is CTRL+RESET, the PCOS logical reset.',
+    ]
+    svg, ox, oy = canvas(22.5, 6.5, u, len(lines))
+    svg.add('<defs><pattern id="off" width="8" height="8" patternUnits="userSpaceOnUse" '
+            'patternTransform="rotate(45)"><rect width="8" height="8" fill="%s"/>'
+            '<line x1="0" y1="0" x2="0" y2="8" stroke="#c4c4c4" stroke-width="3"/>'
+            '</pattern></defs>' % C_OFF)
+    svg.text(ox, 28, 'PC keyboard on the M20, US layout (SL 4)', 18, '#222', 'start', 'bold')
+    for k in pc_keys(ansi=True):
+        code, name = k['code'], k['name']
+        if code in r['mods']:
+            m = r['mods'][code]
+            draw_key(svg, k, u, ox, oy, C_MOD, '' if name.upper() == m else name,
+                     [(m, '#222')])
+            continue
+        s = send(r, lay, code)
+        if not isinstance(s, tuple):
+            draw_key(svg, k, u, ox, oy, 'url(#off)', name)
+            continue
+        lo, hi = s
+        # The PC legend is shown only where the M20 types something else.
+        if lo in M20_NAMES:
+            fill = C_FN if lo in (0x00, 0xC2, 0xC3) else C_KEY
+            draw_key(svg, k, u, ox, oy, fill, name, [(M20_NAMES[lo], '#222')], hexcode(lo))
+        else:
+            cap = caps(legend(lay, lo), legend(lay, hi))
+            sub = hexcode(lo) if hi == lo + 0x30 else hexcode(lo) + ' ' + hexcode(hi)
+            corner = '' if name in [t for t, _ in cap] else name
+            draw_key(svg, k, u, ox, oy, C_KEY, corner, cap, sub)
+    strip(svg, ox, oy + 6.5 * u + 22, lines)
+    return svg.done()
+
+
 def m20_layout(r, name, lay):
     u = 60
     got = reachable(r, lay)
@@ -578,7 +623,7 @@ def shape_errors(r, layouts):
 
 
 def pictures(r, layouts):
-    out = {'kbd_pc_map.svg': pc_map(r), 'kbd_m20_map.svg': m20_map(r)}
+    out = {'kbd_us.svg': pc_us(r), 'kbd_pc_map.svg': pc_map(r), 'kbd_m20_map.svg': m20_map(r)}
     for name, lay in layouts:
         out['kbd_pc_%s.svg' % FILE_ID[name]] = pc_layout(r, name, lay)
         out['kbd_m20_%s.svg' % FILE_ID[name]] = m20_layout(r, name, lay)

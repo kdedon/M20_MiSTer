@@ -183,6 +183,31 @@ A model of the keyboard's 8048, talking to U22 only through `kbd_txd`
   another M20 key. The code the keyboard reports is what PCOS 1.x uses
   to pick its table; PCOS 2.x and later use the table saved on the
   system disk.
+- **Layout notes.**
+  - US, UK: UK Shift+3 sends the key PCOS shows as £ under SL 3; there
+    is no ¬, so Shift with the backtick key types a backtick. The M20
+    draws ~ as ‾. On these layouts Left Alt and \ type \ |; on the
+    others Left Alt and the ISO key type < >.
+  - Italian: F1 and \ are S1.
+  - German: the PCOS 2.0h system disk is saved with SL 15, the original
+    German typewriter layout, where Shift with 1-0 types ; " = % & ( ) _
+    § /; type `sl 1` there. The M20 has no °, ´, @, \, |, [ ] { } ~ or
+    €; AltGr does nothing. The M20 has ' where the PC has ´ and ^ on
+    Shift+#, so ´ types ', ^ and Shift+^ type ^, Shift+# types '.
+  - Positional layouts: a PC legend the M20 has on another key types
+    that key; one it lacks types the M20 character at that position.
+    The key left of 1 types nothing, except on Swiss (§). AltGr does
+    nothing.
+  - French: & $ £ * type their M20 keys, µ types &. The M20 ` is not
+    reachable.
+  - Spanish: ¡ ¿ ` ^ ç type their M20 keys; · types £, ´ ¨ type ° ¡, Ç
+    types §. The M20 ‾ is not reachable.
+  - Portuguese: + * ` ^ type their M20 keys; « » type ` ^, ´ types +, º
+    ª type ã Ã, ~ types °. The M20 õ Õ § are not reachable.
+  - Swedish/Finnish: ´ types @, ¨ types ‾.
+  - Danish, Norwegian: # types £, ¤ types $; Norwegian \ types ´.
+  - Swiss: ¨ and ° type §.
+  - National PCOS 2.x system disks carry their own country's table.
 - **Bell.** `beep` toggles at `BEEP_HZ` for `BEEP_MS`; the shell turns it
   into audio.
 - **FIFO.** Eight entries; the line drains a byte per 9.2 ms, so the FIFO
@@ -190,8 +215,9 @@ A model of the keyboard's 8048, talking to U22 only through `kbd_txd`
   FIFO is dropped and sets `kbd_overflow` (unused in the core).
 - **Map pictures.** `scripts/gen_kbd_img.py` parses the case tables of
   `m20_kbd.sv` and the OSD layout list of `M20.sv`, and draws
-  `docs/img/kbd_*.svg` (`--png` renders the two map pictures as 2x PNGs
-  with headless Firefox): `kbd_pc_map` (PC key to M20 key number), `kbd_m20_map` (M20
+  `docs/img/kbd_*.svg` (`--png` renders `kbd_us` and the two map pictures
+  as 2x PNGs with headless Firefox): `kbd_us` (the US 104-key keyboard,
+  shown in the README), `kbd_pc_map` (PC key to M20 key number), `kbd_m20_map` (M20
   key to PC key), and per layout `kbd_pc_<id>` (what each PC key types)
   and `kbd_m20_<id>` (the M20 keyboard with that country's characters).
   M20 key positions follow Fig. 12-2 of the PCOS System Programmer's
