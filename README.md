@@ -21,9 +21,9 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 ## Screenshots
 
 <table>
-<tr><td><img src="docs/img/screens/startrek.png" width="400"><br>Star Trek</td><td><img src="docs/img/screens/olitest.png" width="400"><br>olitest diagnostic</td></tr>
+<tr><td><img src="docs/img/screens/startrek.png" width="400"><br>Star Trek</td><td><img src="docs/img/screens/olitest_menu.png" width="400"><br>Olitest diagnostics menu</td></tr>
 <tr><td><img src="docs/img/screens/pcos41a.png" width="400"><br>PCOS 4.1a, 512 KB</td><td><img src="docs/img/screens/pcos20h_vl.png" width="400"><br>PCOS 2.0h directory listing</td></tr>
-<tr><td><img src="docs/img/screens/apb_msdos_basic.png" width="400"><br>MS-DOS 2.0 and BASIC-86 on the APB 8086 card</td><td><img src="docs/img/screens/ieee_basic.png" width="400"><br>BASIC 4.0 IEEE-488 statements</td></tr>
+<tr><td><img src="docs/img/screens/apb_msdos_basic.png" width="400"><br>MS-DOS 2.0 and BASIC-86 on the APB 8086 card</td><td><img src="docs/img/screens/olitest_passed.png" width="400"><br>Olitest motherboard test passed</td></tr>
 </table>
 
 ## Installation
@@ -129,6 +129,8 @@ Set the twin card On, reset (the cards are fitted at reset), boot the disk with 
 | Reset | |
 
 Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v9.CFG`; delete it to return to the defaults.
+
+Lines run at 18.3–18.75 kHz, as on the M20, so direct video and analog VGA need a multisync monitor, or `forced_scandoubler=1`.
 
 ## Keyboard
 

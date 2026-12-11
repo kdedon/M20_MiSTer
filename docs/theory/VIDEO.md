@@ -135,7 +135,8 @@ Palette writes (`cs_pal`) land in `pal_q[wreg_q]` with `wdata_q[3:0]`; the
 
 Frame timing with the boot ROM's tables, checked by the bench: B/W 640
 dots x 275 lines (HSync 5 characters wide, at dot 544), colour 656 x 284
-(HSync 6 characters); 18.75 kHz lines in B/W; 8192 fetches per frame.
+(HSync 6 characters); lines at 18.75 kHz in B/W, 12 MHz / 656 = 18.29 kHz
+in colour; 8192 fetches per frame.
 
 ## 5. Timing and resources
 
