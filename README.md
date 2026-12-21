@@ -132,17 +132,26 @@ Change the boot ROM, configuration, jumpers or cards, then reset. Options are ke
 
 ## Keyboard
 
-The OSD Keyboard option selects the PC keyboard's country and the national code the keyboard reports (its SL number); the default is US, SL 4. Each PC key sends the M20 key shown below (blue: M20 key number); hatched keys send nothing.
+The OSD Keyboard option selects the PC keyboard's country and the national code the keyboard reports (its SL number); the default is US, SL 4. Each PC key gives the M20 key legend shown below (grey: PC key where it differs); hatched keys send nothing.
 
 ![US PC keyboard on the M20](docs/img/kbd_us.png)
 
-The other layouts are UK (SL 3), Italian (0), German (1), French (2), Spanish (5), Portuguese (6), Swedish/Finnish (7), Danish (8), Norwegian (11), Swiss French (13) and Swiss German (14).
+Other layouts, on that country's PC keyboard:
+
+| Layout | SL | Layout | SL |
+|---|---|---|---|
+| [UK](docs/img/kbd_uk.png) | 3 | [Swedish/Finnish](docs/img/kbd_se.png) | 7 |
+| [Italian](docs/img/kbd_it.png) | 0 | [Danish](docs/img/kbd_dk.png) | 8 |
+| [German](docs/img/kbd_de.png) | 1 | [Norwegian](docs/img/kbd_no.png) | 11 |
+| [French](docs/img/kbd_fr.png) | 2 | [Swiss French](docs/img/kbd_chf.png) | 13 |
+| [Spanish](docs/img/kbd_es.png) | 5 | [Swiss German](docs/img/kbd_chd.png) | 14 |
+| [Portuguese](docs/img/kbd_pt.png) | 6 | | |
 
 Ctrl+Esc is CTRL+RESET, the PCOS logical reset (boot PCOS again). RESET on its own is an ordinary key, and the boot ROM has no reset key: at its prompts use OSD Reset. Under MS-DOS, Tab+Esc (COMMAND+RESET) returns to the Z8001 and restarts it.
 
 PCOS 1.x selects its table from the reported code. PCOS 2.x and later use the table saved on the system disk.
 
-Sources: Service Manual (SL codes), PCOS System Programmer's Guide 3.0 (raw key codes) and the PCOS 2.0h/3.0e keyboard tables; `scripts/gen_kbd_img.py --png` regenerates the picture from `rtl/periph/m20_kbd.sv`.
+Sources: Service Manual (SL codes), PCOS System Programmer's Guide 3.0 (raw key codes) and the PCOS 2.0h/3.0e keyboard tables; `scripts/gen_kbd_img.py --png` regenerates the pictures from `rtl/periph/m20_kbd.sv`.
 
 ## Sound card
 
