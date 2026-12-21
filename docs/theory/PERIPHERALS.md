@@ -215,11 +215,12 @@ A model of the keyboard's 8048, talking to U22 only through `kbd_txd`
   FIFO is dropped and sets `kbd_overflow` (unused in the core).
 - **Map pictures.** `scripts/gen_kbd_img.py` parses the case tables of
   `m20_kbd.sv` and the OSD layout list of `M20.sv`, and draws
-  `docs/img/kbd_*.svg` (`--png` renders `kbd_us` and the two map pictures
-  as 2x PNGs with headless Firefox): `kbd_us` (the US 104-key keyboard,
-  shown in the README), `kbd_pc_map` (PC key to M20 key number), `kbd_m20_map` (M20
-  key to PC key), and per layout `kbd_pc_<id>` (what each PC key types)
-  and `kbd_m20_<id>` (the M20 keyboard with that country's characters).
+  `docs/img/kbd_*.svg` (`--png` renders all but `kbd_m20_<id>` as 2x PNGs
+  with headless Firefox): `kbd_pc_map` (PC key to M20 key number),
+  `kbd_m20_map` (M20 key to PC key), and per layout `kbd_<id>` (that
+  country's PC keyboard, US 104-key or ISO 105-key, with the M20 legend
+  each key gives; linked from the README) and `kbd_m20_<id>` (the M20
+  keyboard with that country's characters).
   M20 key positions follow Fig. 12-2 of the PCOS System Programmer's
   Guide 3.0. The characters are a transcription of the PCOS 2.0h/3.0e
   `kb.all` tables (raw key code to character code per SL number) through

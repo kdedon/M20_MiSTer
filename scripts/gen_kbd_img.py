@@ -2,8 +2,9 @@
 """Keyboard map pictures for the docs, drawn from the tables in m20_kbd.sv.
 
   gen_kbd_img.py           write docs/img/kbd_*.svg
-  gen_kbd_img.py --png     also render the US and map pictures to PNG at 2x
-                           (headless Firefox; shrunk with Pillow if present)
+  gen_kbd_img.py --png     also render the PC keyboard and map pictures
+                           to PNG at 2x (headless Firefox; shrunk with
+                           Pillow if present)
   gen_kbd_img.py --check   fail if the RTL tables changed shape or an SVG is stale
 """
 import argparse
@@ -26,7 +27,8 @@ SHAPE = {'base': 71, 'positional': 10, 'english': 48, 'fixups': 19,
          'modifiers': 5, 'layouts': 12}
 
 # Only these get a PNG.
-PNGS = ('kbd_us.svg', 'kbd_pc_map.svg', 'kbd_m20_map.svg')
+PNGS = ('kbd_pc_map.svg', 'kbd_m20_map.svg') + tuple(
+    'kbd_%s.svg' % i for i in ('us', 'uk', 'it', 'de', 'fr', 'es', 'pt', 'se', 'dk', 'no', 'chf', 'chd'))
 
 FILE_ID = {'US': 'us', 'UK': 'uk', 'Italian': 'it', 'German': 'de',
            'French': 'fr', 'Spanish': 'es', 'Portuguese': 'pt',
@@ -496,46 +498,65 @@ def reachable(r, lay):
     return got
 
 
-def pc_layout(r, name, lay):
-    u = 56
-    got = reachable(r, lay)
-    miss = [legend(lay, c) for c in list(range(0x01, 0x30)) + list(range(0x31, 0x60))
-            if c not in got]
-    lines = [
-        'Big: what the M20 types with SL %d (top: with Shift). Grey: PC key (US name). '
-        'Grey keys send nothing.' % lay,
-        'M20 characters no PC key types: %s.' % (' '.join(miss) if miss else 'none'),
-        'Legends: PCOS kb.all table %d and font.all. Modifiers and RESET as on the PC map picture.' % lay,
-    ]
-    svg, ox, oy = canvas(22.5, 6.5, u, len(lines))
-    svg.text(ox, 28, 'PC keyboard on the M20, %s layout (SL %d)' % (name, lay),
-             18, '#222', 'start', 'bold')
-    for k in pc_keys():
-        code = k['code']
-        if code in r['mods']:
-            draw_key(svg, k, u, ox, oy, C_MOD, k['name'], [(r['mods'][code], '#222')])
-            continue
-        s = send(r, lay, code)
-        if not isinstance(s, tuple):
-            draw_key(svg, k, u, ox, oy, C_OFF, k['name'])
-            continue
-        lo, hi = s
-        if lo in M20_NAMES:
-            fill = C_FN if lo in (0x00, 0xC2, 0xC3) else C_KEY
-            draw_key(svg, k, u, ox, oy, fill, k['name'], [(M20_NAMES[lo], '#222')])
-        else:
-            draw_key(svg, k, u, ox, oy, C_KEY, k['name'], caps(legend(lay, lo), legend(lay, hi)))
-    strip(svg, ox, oy + 6.5 * u + 22, lines)
-    return svg.done()
+# National PC keyboards: legends per key, rows from the key left of 1 to
+# the one left of Backspace, Q to the key left of Enter, A to the key
+# left of Enter (ISO), and the key right of left Shift to /.  ANSI moves
+# the key left of Enter to the end of the Q row and has no key right of
+# left Shift.  One letter stands for its capital; two characters are the
+# unshifted and shifted legends.
+PC_ROWS = ([0x0E, 0x16, 0x1E, 0x26, 0x25, 0x2E, 0x36, 0x3D, 0x3E, 0x46, 0x45, 0x4E, 0x55],
+           [0x15, 0x1D, 0x24, 0x2D, 0x2C, 0x35, 0x3C, 0x43, 0x44, 0x4D, 0x54, 0x5B],
+           [0x1C, 0x1B, 0x23, 0x2B, 0x34, 0x33, 0x3B, 0x42, 0x4B, 0x4C, 0x52, 0x5D],
+           [0x61, 0x1A, 0x22, 0x21, 0x2A, 0x32, 0x31, 0x3A, 0x41, 0x49, 0x4A])
+PC_ROWS_ANSI = (PC_ROWS[0], PC_ROWS[1] + [0x5D], PC_ROWS[2][:-1], PC_ROWS[3][1:])
+_NUM = '1! 2" 3# 4¤ 5% 6& 7/ 8( 9) 0= +? '
+_NORDIC = ('q w e r t y u i o p å ¨^ / a s d f g h j k l %s %s \'* / '
+           '<> z x c v b n m ,; .: -_')
+PC_LEGENDS = {
+    'us': '`~ 1! 2@ 3# 4$ 5% 6^ 7& 8* 9( 0) -_ =+ / q w e r t y u i o p [{ ]} \\| / '
+          'a s d f g h j k l ;: \'" / z x c v b n m ,< .> /?',
+    'uk': '`¬ 1! 2" 3£ 4$ 5% 6^ 7& 8* 9( 0) -_ =+ / q w e r t y u i o p [{ ]} / '
+          'a s d f g h j k l ;: \'@ #~ / \\| z x c v b n m ,< .> /?',
+    'it': '\\| 1! 2" 3£ 4$ 5% 6& 7/ 8( 9) 0= \'? ì^ / q w e r t y u i o p èé +* / '
+          'a s d f g h j k l òç à° ù§ / <> z x c v b n m ,; .: -_',
+    'de': '^° 1! 2" 3§ 4$ 5% 6& 7/ 8( 9) 0= ß? ´` / q w e r t z u i o p ü +* / '
+          'a s d f g h j k l ö ä #\' / <> y x c v b n m ,; .: -_',
+    'fr': '² &1 é2 "3 \'4 (5 -6 è7 _8 ç9 à0 )° =+ / a z e r t y u i o p ^¨ $£ / '
+          'q s d f g h j k l m ù% *µ / <> w x c v b n ,? ;. :/ !§',
+    'es': 'ºª 1! 2" 3· 4$ 5% 6& 7/ 8( 9) 0= \'? ¡¿ / q w e r t y u i o p `^ +* / '
+          'a s d f g h j k l ñ ´¨ ç / <> z x c v b n m ,; .: -_',
+    'pt': '\\| 1! 2" 3# 4$ 5% 6& 7/ 8( 9) 0= \'? «» / q w e r t y u i o p +* ´` / '
+          'a s d f g h j k l ç ºª ~^ / <> z x c v b n m ,; .: -_',
+    'se': '§½ ' + _NUM + '´` / ' + _NORDIC % ('ö', 'ä'),
+    'dk': '½§ ' + _NUM + '´` / ' + _NORDIC % ('æ', 'ø'),
+    'no': '|§ ' + _NUM + '\\` / ' + _NORDIC % ('ø', 'æ'),
+    'chd': '§° 1+ 2" 3* 4ç 5% 6& 7/ 8( 9) 0= \'? ^` / q w e r t z u i o p üè ¨! / '
+           'a s d f g h j k l öé äà $£ / <> y x c v b n m ,; .: -_',
+    'chf': '§° 1+ 2" 3* 4ç 5% 6& 7/ 8( 9) 0= \'? ^` / q w e r t z u i o p èü ¨! / '
+           'a s d f g h j k l éö àä $£ / <> y x c v b n m ,; .: -_',
+}
 
 
-def pc_us(r):
-    """US 104-key PC keyboard with what each key sends under SL 4."""
+def pc_legends(fid):
+    """PS/2 code -> keycap legends of a national PC keyboard."""
+    out = {}
+    rows = PC_ROWS_ANSI if fid == 'us' else PC_ROWS
+    for codes, toks in zip(rows, PC_LEGENDS[fid].split(' / ')):
+        toks = toks.split()
+        assert len(toks) == len(codes), (fid, toks)
+        for c, t in zip(codes, toks):
+            out[c] = (t.upper(),) if len(t) == 1 and t.isalpha() else tuple(t)
+    return out
+
+
+def pc_kbd(r, name, lay, fid):
+    """The country's PC keyboard with the M20 legend each key gives."""
     u = 56
-    lay = 4
+    ansi = fid == 'us'
+    pcl = pc_legends(fid)
     lines = [
-        'Big: what the M20 types (top: with Shift), or the M20 key sent. Grey: PC key. '
-        'Blue: M20 key number sent (\u21e7 = with SHIFT).',
+        'Big: the M20 key legend each PC key gives (top: with Shift). '
+        'Grey: PC key, where its legend differs.',
         'Hatched keys send nothing. Tab is COMMAND, held like Shift. '
         'Ctrl+Esc is CTRL+RESET, the PCOS logical reset.',
     ]
@@ -544,28 +565,31 @@ def pc_us(r):
             'patternTransform="rotate(45)"><rect width="8" height="8" fill="%s"/>'
             '<line x1="0" y1="0" x2="0" y2="8" stroke="#c4c4c4" stroke-width="3"/>'
             '</pattern></defs>' % C_OFF)
-    svg.text(ox, 28, 'PC keyboard on the M20, US layout (SL 4)', 18, '#222', 'start', 'bold')
-    for k in pc_keys(ansi=True):
+    svg.text(ox, 28, 'PC keyboard on the M20, %s layout (SL %d)' % (name, lay),
+             18, '#222', 'start', 'bold')
+    for k in pc_keys(ansi=ansi):
         code, name = k['code'], k['name']
         if code in r['mods']:
             m = r['mods'][code]
             draw_key(svg, k, u, ox, oy, C_MOD, '' if name.upper() == m else name,
                      [(m, '#222')])
             continue
+        pc = pcl.get(code, (name,))
         s = send(r, lay, code)
         if not isinstance(s, tuple):
-            draw_key(svg, k, u, ox, oy, 'url(#off)', name)
+            draw_key(svg, k, u, ox, oy, 'url(#off)', ' '.join(pc))
             continue
         lo, hi = s
         # The PC legend is shown only where the M20 types something else.
         if lo in M20_NAMES:
             fill = C_FN if lo in (0x00, 0xC2, 0xC3) else C_KEY
-            draw_key(svg, k, u, ox, oy, fill, name, [(M20_NAMES[lo], '#222')], hexcode(lo))
+            draw_key(svg, k, u, ox, oy, fill, ' '.join(pc), [(M20_NAMES[lo], '#222')])
         else:
             cap = caps(legend(lay, lo), legend(lay, hi))
-            sub = hexcode(lo) if hi == lo + 0x30 else hexcode(lo) + ' ' + hexcode(hi)
-            corner = '' if name in [t for t, _ in cap] else name
-            draw_key(svg, k, u, ox, oy, C_KEY, corner, cap, sub)
+            # Compared unshifted first; a one-legend PC key only unshifted.
+            got = tuple(t for t, _ in reversed(cap))
+            corner = '' if pc == got[:len(pc)] else ' '.join(pc)
+            draw_key(svg, k, u, ox, oy, C_KEY, corner, cap)
     strip(svg, ox, oy + 6.5 * u + 22, lines)
     return svg.done()
 
@@ -623,9 +647,9 @@ def shape_errors(r, layouts):
 
 
 def pictures(r, layouts):
-    out = {'kbd_us.svg': pc_us(r), 'kbd_pc_map.svg': pc_map(r), 'kbd_m20_map.svg': m20_map(r)}
+    out = {'kbd_pc_map.svg': pc_map(r), 'kbd_m20_map.svg': m20_map(r)}
     for name, lay in layouts:
-        out['kbd_pc_%s.svg' % FILE_ID[name]] = pc_layout(r, name, lay)
+        out['kbd_%s.svg' % FILE_ID[name]] = pc_kbd(r, name, lay, FILE_ID[name])
         out['kbd_m20_%s.svg' % FILE_ID[name]] = m20_layout(r, name, lay)
     return out
 
