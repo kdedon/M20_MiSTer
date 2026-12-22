@@ -12,7 +12,8 @@
 //   m20_kbd        the keyboard unit (8048 HLE) on the U22 serial line
 //   m20_fdc        FD1797 (U14) and two drives on the disk_stream drive side
 //   m20_hdc        hard disk card, two drives on the disk_stream drive side;
-//                  INTRQ not wired
+//                  INTRQ not wired.  Its swap guard halt holds /BUSREQ to
+//                  the Z8001 and stops the 8086 until reset.
 //   m20_ieee       IEEE-488 card (optional), slave 8259 on IR1
 //   m20_twin       twin RS-232 card (optional), slave 8259 on IR7
 //   m20_sound      AY-3-8910 sound card (optional)
@@ -108,6 +109,8 @@ module m20_core (
   output logic [1:0]       hd_wr,
   input  logic [1:0]       hd_ack,
   output logic [1:0][7:0]  hd_buff_din,
+  input  logic             cfg_guard,     // halt when a used hard disk's image changes
+  output logic             disk_halt,     // halted until reset
 
   // Keyboard
   input  logic [10:0]      ps2_key,
@@ -162,7 +165,7 @@ module m20_core (
   logic        kbd_txd, kbd_rxd;
   logic        ppi_ir6;
   logic [7:0]  ppi_pa, ppi_pc;
-  logic        ext_busreq_n, ext_nmi_n, ext_busack_n, ext_clk_rise, nvi;
+  logic        apb_busreq_n, ext_busreq_n, ext_nmi_n, ext_busack_n, ext_clk_rise, nvi;
   logic        ext_as_n, ext_ds_n, ext_ad_drive, ext_r_w, ext_b_w;
   logic [15:0] ext_ad, ext_rdata;
   logic [6:0]  ext_sn;
@@ -193,14 +196,17 @@ module m20_core (
 
   // -------------------------------------------------------------- APB 1086
   m20_apb u_apb (
-    .clk, .rst_n, .fitted(apb_fitted),
+    .clk, .rst_n, .fitted(apb_fitted), .halt(disk_halt),
     .ld_we(apb_ld_we), .ld_addr(apb_ld_addr), .ld_data(apb_ld_data),
-    .busreq_n(ext_busreq_n), .nmi_n(ext_nmi_n), .busack_n(ext_busack_n), .clk_rise(ext_clk_rise),
+    .busreq_n(apb_busreq_n), .nmi_n(ext_nmi_n), .busack_n(ext_busack_n), .clk_rise(ext_clk_rise),
     .as_n(ext_as_n), .ds_n(ext_ds_n), .ad(ext_ad), .ad_drive(ext_ad_drive), .sn(ext_sn),
     .st(ext_st), .r_w(ext_r_w), .b_w(ext_b_w), .rdata(ext_rdata),
     .io_addr, .io_act(io_rd || io_wr), .io_end(io_rd_end || io_wr_end),
     .vi(pic_int), .nvi, .run(apb_run)
   );
+
+  // The Z8001 halts by granting the bus, within two machine cycles.
+  assign ext_busreq_n = apb_busreq_n && !disk_halt;
 
   // ---------------------------------------------------------------- video
   m20_video u_video (
@@ -333,7 +339,7 @@ module m20_core (
     .d_mounted(hd_mounted), .d_readonly(fd_readonly), .d_size(fd_size),
     .d_lba(hd_lba), .d_rd(hd_rd), .d_wr(hd_wr), .d_ack(hd_ack),
     .d_buff_addr(fd_buff_addr), .d_buff_dout(fd_buff_dout), .d_buff_din(hd_buff_din),
-    .d_buff_wr(fd_buff_wr)
+    .d_buff_wr(fd_buff_wr), .guard(cfg_guard), .halt(disk_halt)
   );
 
   logic unused_io;

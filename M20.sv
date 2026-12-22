@@ -44,6 +44,8 @@ assign USER_OUT  = 7'h7F;
 //   16      APB 1086 8086 card
 //   17      AY-3-8910 sound card
 //   18      SP0256 speech card
+//   19      disk swap guard: on (a used hard disk's image changed or ejected
+//           halts the machine until reset), off
 //   122:121 aspect ratio
 //   124:123 scale
 //////////////////////////////////////////////////////////////////
@@ -69,6 +71,7 @@ localparam CONF_STR = {
 	"O[16],APB 8086 card,Off,On;",
 	"O[17],Sound card,Off,On;",
 	"O[18],Speech card,Off,On;",
+	"O[19],Disk swap guard,On,Off;",
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[124:123],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
@@ -79,6 +82,7 @@ localparam CONF_STR = {
 	"F4,ROM,Load SP0256-AL2 ROM;",
 	"R[0],Reset;",
 	"v,9;",
+	"I,Disk changed: Reset to continue;",
 	"V,v",`BUILD_DATE
 };
 
@@ -107,6 +111,7 @@ wire [13:0] sd_buff_addr;
 wire  [7:0] sd_buff_dout;
 wire  [7:0] sd_buff_din[4];
 wire        sd_buff_wr;
+wire        disk_halt;
 
 hps_io #(.CONF_STR(CONF_STR), .VDNUM(4)) hps_io
 (
@@ -143,7 +148,10 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(4)) hps_io
 	.sd_buff_addr(sd_buff_addr),
 	.sd_buff_dout(sd_buff_dout),
 	.sd_buff_din('{sd_buff_din[0], sd_buff_din[1], sd_buff_din[2], sd_buff_din[3]}),
-	.sd_buff_wr(sd_buff_wr)
+	.sd_buff_wr(sd_buff_wr),
+	// Main drops the message while the OSD is open: raised again at each close
+	.info_req(disk_halt & ~osd_open),
+	.info(8'd1)
 );
 
 ///////////////////////   CLOCKS   ///////////////////////////////
@@ -166,6 +174,9 @@ pll pll
 
 wire reset_in;
 c900_sync2 #(.INIT(1'b1)) u_reset_sync (.clk(clk_sys), .d(RESET), .q(reset_in));
+
+wire osd_open;
+c900_sync2 u_osd_sync (.clk(clk_sys), .d(OSD_STATUS), .q(osd_open));
 
 // Main holds status[0] from the core load until the options, boot ROMs and
 // the mounts are in: that is power-on, not a reset press.
@@ -386,7 +397,8 @@ m20_core u_core (
 	.fd_buff_wr(core_sd_buff_wr),
 	.hd_mounted(core_img_mounted[3:2]), .hd_lba(core_hd_lba), .hd_rd(core_hd_rd), .hd_wr(core_hd_wr),
 	.hd_ack(core_sd_ack[3:2]), .hd_buff_din(core_hd_buff_din),
-	.ps2_key(ps2_key), .osd_active(OSD_STATUS), .kbd_layout(kbd_layout),
+	.cfg_guard(~status[19]), .disk_halt(disk_halt),
+	.ps2_key(ps2_key), .osd_active(osd_open), .kbd_layout(kbd_layout),
 	.ser_rxd(uart_rxd_s), .ser_txd(ser_txd),
 	.ser_rts_n(ser_rts_n), .ser_dtr_n(ser_dtr_n),
 	.ce_pix(ce_pix), .vid_r(vid_r), .vid_g(vid_g), .vid_b(vid_b),

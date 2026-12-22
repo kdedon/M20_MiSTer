@@ -21,6 +21,7 @@ Write Sector, Format Track). Seeks are instant; there is no ECC.
 | `sel`, `rdata` | this access is the card's; its byte (`cs_exp`/`exp_rdata` in `m20_core`) |
 | `intrq` | INTRQ; unconnected, as on the real card (section 6) |
 | `d_mounted[1:0]`, `d_readonly`, `d_size`, `d_lba`, `d_rd`, `d_wr`, `d_ack`, `d_buff_*` | `disk_stream` drive side |
+| `guard`, `halt` | disk swap guard enable (OSD, live); a used drive's image changed (section 4) |
 
 No parameters; the geometry is the localparams `HEADS` = 6, `SPT` = 33,
 `SPC` = 198 sectors per cylinder.
@@ -39,7 +40,7 @@ No parameters; the geometry is the localparams `HEADS` = 6, `SPT` = 33,
 | 7 | status | command |
 
 While `bsy_q` every register reads as status. Status bits: BSY 0x80, RDY
-0x40 (`sdh_q[4] == 0 & mnt_q[drv]`), SC 0x10 (seek complete, always set
+0x40 (`sdh_q[4] == 0 & mnt_q[drv] & ~held_q[drv]`), SC 0x10 (seek complete, always set
 after a seek), DRQ 0x08, ERR 0x01. Errors: ID not found 0x10, aborted
 command 0x04.
 
@@ -47,7 +48,9 @@ command 0x04.
 
 All on `clk`. `rst_n` clears the task file (`sdh_q` = 0x20: 256-byte
 sectors, head 0, drive 0) and `mnt_q`; `disk_stream` replays the mounts
-after a machine reset, so `mnt_q` comes back within a few clocks. `ro_q`
+after a machine reset, so `mnt_q` comes back within a few clocks; the
+replayed mounts find `used_q` clear and never hold a drive. `rst_n` is
+the only clear of `used_q` and `held_q`. `ro_q`
 and `nsec_q` (sectors in the image, `d_size / 256`) are not reset.
 
 ## 3. Blocks
@@ -133,6 +136,24 @@ INTRQ (or, for a format, steps `blk_q` to `blk_end_q` with fresh
 `scnt_q` is stored but every command transfers one sector; the ROM and
 PCOS issue one command per sector.
 
+### Swap guard
+
+`used_q[d]` sets when a Read, Write or Format command is accepted for
+drive `d` (ready), or a write or format buffer fills for it; Restore,
+Seek and status reads do not. A `d_mounted` pulse (any image, read-only
+included, or an eject) on a used drive that holds an image sets
+`held_q[d]` while `guard` is set; `guard` only gates the setting.
+Read-only drives count because the OS may write stale cached state to a
+writable replacement. A held drive reads not ready, its commands abort,
+and its `d_rd`/`d_wr` stay Low, so a job in flight stalls rather than
+reach the new image. `halt = |held_q` goes to `m20_core`, which holds the
+Z8001's /BUSREQ (it stops within two machine cycles) and stops the APB
+8086's clock, until a machine reset. Under
+MS-DOS the Z8001 does the 8086's disk I/O, so both stop. `disk_stream`
+drops the slot's unwritten blocks and any request Main has not taken at
+the mount, so writes from the last QUIET clocks (0.1 s) can be missing
+from the old image.
+
 ## 5. Timing and resources
 
 A sector read is one block job (`disk_stream` hit: 512 clocks plus handshake)
@@ -155,5 +176,6 @@ rotational model.
 
 | bench | checks |
 |---|---|
-| `tb/hdc/tb_hdc.sv` (`make tb-hdc`) | `m20_iodec` + `m20_hdc` + `disk_stream` against a behavioural hps_io server: slot 2 a 180-cylinder patterned image, slot 3 small and read-only; a reference copy follows every write and format. Card absent while nothing is mounted (0xFFFF); status after mount; both halves of a block read; write then read back with the other half untouched; format of an odd and an even track start with neighbouring sectors kept; ID not found (sector 33, head 6, cylinder 180, size code 1, format head 6); not ready; reads while busy return status; write to the read-only drive aborted; INTRQ; eject; task file changed during a write's data phase (even to odd half and back: the address at buffer full is written, the first one untouched; changed to sector 33: ID not found, nothing written); the whole image compared after write-back |
+| `tb/hdc/tb_hdc.sv` (`make tb-hdc`) | `m20_iodec` + `m20_hdc` + `disk_stream` against a behavioural hps_io server: slot 2 a 180-cylinder patterned image, slot 3 small and read-only; a reference copy follows every write and format. Card absent while nothing is mounted (0xFFFF); status after mount; both halves of a block read; write then read back with the other half untouched; format of an odd and an even track start with neighbouring sectors kept; ID not found (sector 33, head 6, cylinder 180, size code 1, format head 6); not ready; reads while busy return status; write to the read-only drive aborted; INTRQ; eject; swap guard (no halt for a first mount, a guard-off change, Restore and Seek alone, the other drive's use, or a mount into an empty slot; halt and not ready after Read, Write or Format; guard off while held keeps the halt; reset clears it; an eject after a Read halts; a Read in flight at a change makes no request or transfer for the new image); a load or write-back request not taken drops within 4 clocks of a mount; task file changed during a write's data phase (even to odd half and back: the address at buffer full is written, the first one untouched; changed to sector 33: ID not found, nothing written); the whole image compared after write-back |
 | `tb/core/tb_core.sv` `+hd=<file>` | ROM 2.x boot from the card |
+| `tb/bus/tb_bus.sv`, `tb/apb/tb_apb.sv` | the halt path: Z8001 /BUSACK between bus cycles and no strobe while held; the 8086 makes no request or bus cycle while halted |

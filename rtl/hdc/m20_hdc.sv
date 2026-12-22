@@ -21,6 +21,10 @@
 // the track's 33 sectors.  Seeks are instant.  Write and Format take drive
 // and address from the task file when the host has filled the sector
 // buffer, as the WD1000 seeks and searches only then.
+//
+// Swap guard: a drive is used once a Read, Write or Format command has
+// addressed it since reset.  With guard set, a new image (or an eject) on a
+// used drive holds it until reset: not ready, no image requests, and halt.
 `default_nettype none
 module m20_hdc (
   input  logic             clk,
@@ -46,7 +50,10 @@ module m20_hdc (
   input  logic [8:0]       d_buff_addr,
   input  logic [7:0]       d_buff_dout,
   output logic [1:0][7:0]  d_buff_din,
-  input  logic             d_buff_wr
+  input  logic             d_buff_wr,
+  // swap guard
+  input  logic             guard,
+  output logic             halt          // a used drive's image changed
 );
   localparam logic [2:0]  HEADS = 3'd6;
   localparam logic [7:0]  SPT   = 8'd33;
@@ -73,6 +80,19 @@ module m20_hdc (
         nsec_q[i] <= (d_size[63:32] != 32'd0) ? 24'hFFFFFF : d_size[31:8];
       end
 
+  // ---- swap guard -----------------------------------------------------------------------
+  logic [1:0] used_q, held_q, use_set;
+  always_ff @(posedge clk)
+    if (!rst_n) begin
+      used_q <= 2'b00;
+      held_q <= 2'b00;
+    end else
+      for (int i = 0; i < 2; i++) begin
+        if (use_set[i]) used_q[i] <= 1'b1;
+        if (d_mounted[i] && used_q[i] && mnt_q[i] && guard) held_q[i] <= 1'b1;
+      end
+  assign halt = held_q != 2'b00;
+
   // ---- decode ----------------------------------------------------------------------------
   logic [2:0] rs;
   assign sel = (mnt_q != 2'b00) && io_addr[15:4] == 12'h01C;
@@ -96,7 +116,7 @@ module m20_hdc (
   logic       rdy;
   assign drv  = sdh_q[3];
   assign head = sdh_q[2:0];
-  assign rdy  = sdh_q[4] == 1'b0 && mnt_q[drv];
+  assign rdy  = sdh_q[4] == 1'b0 && mnt_q[drv] && !held_q[drv];
 
   logic [7:0] status;
   assign status = (bsy_q ? ST_BSY : 8'h00) | (rdy ? ST_RDY : 8'h00) |
@@ -147,6 +167,15 @@ module m20_hdc (
     return {s1 >= t && s1 < t + SPT18, s0 >= t && s0 < t + SPT18};
   endfunction
 
+  // a data command accepted, or a write or format buffer filled
+  always_comb begin
+    use_set = 2'b00;
+    if (host_wr && rdy && ((rs == 3'd7 && !bsy_q &&
+                            (wd_q[7:4] == OP_READ || wd_q[7:4] == OP_WRITE || wd_q[7:4] == OP_FORMAT)) ||
+                           (rs == 3'd0 && drq_q && e_st == E_DATA && ptr_q == 8'hFF)))
+      use_set[drv] = 1'b1;
+  end
+
   logic job_rd, job_wr;
   assign job_rd = e_st == E_RD || e_st == E_RDX;
   assign job_wr = e_st == E_WR || e_st == E_WRX;
@@ -154,8 +183,8 @@ module m20_hdc (
   always_comb begin
     for (int i = 0; i < 2; i++) begin
       d_lba[i]      = {15'd0, blk_q};
-      d_rd[i]       = e_st == E_RD && jdrv_q == 1'(i);
-      d_wr[i]       = e_st == E_WR && jdrv_q == 1'(i);
+      d_rd[i]       = e_st == E_RD && jdrv_q == 1'(i) && !held_q[i];
+      d_wr[i]       = e_st == E_WR && jdrv_q == 1'(i) && !held_q[i];
       d_buff_din[i] = b_q;
     end
     b_addr = {1'b0, half_q, ptr_q};

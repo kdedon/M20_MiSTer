@@ -40,13 +40,16 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | 16 | APB 8086 card | `cfg_apb` |
 | 17 | Sound card | `cfg_sound` |
 | 18 | Speech card | `cfg_speech` |
+| 19 | Disk swap guard | `cfg_guard = ~status[19]` (0 = On), live; see [HARDDISK.md](HARDDISK.md) section 4 |
 | 122:121 | Aspect ratio | `VIDEO_ARX/ARY` |
 | 124:123 | Scale | `video_freak` `SCALE`: normal, V-integer, narrower or wider HV-integer |
 
 `S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); `F1`
 (index 1) loads a boot ROM, `F2` (index 2) the extension sockets, `F3`
 (index 3) the APB image, `F4` (index 4) the SP0256-AL2 ROM. `v,9` names
-the settings file `M20_v9.CFG`.
+the settings file `M20_v9.CFG`. `I,Disk changed: Reset to continue;`
+is info message 1: `info_req = disk_halt & ~OSD_STATUS`, raised again each
+time the OSD closes while the machine is halted.
 
 `status_menumask` bit 0 (`~&rom_loaded`) disables Boot ROM unless both
 slots hold an image; bit 1 (`rom_boot`, the slot the next reset boots)
@@ -96,6 +99,8 @@ Everything in the core is a clock enable from `clk_sys` (table in
 - Inside the core the Z8001 leaves reset eight CPU clocks after `rst_n`
   ([MAINBOARD.md](MAINBOARD.md)); `disk_stream` keeps its cached cylinders
   across `core_rst_n` and replays each slot's mount to the controllers.
+- The disk swap guard's halt (`disk_halt`) lasts until a machine reset
+  (any `reset_req` source); PCOS's Ctrl+Reset is a key and does not clear it.
 
 ## 4. Firmware loading
 

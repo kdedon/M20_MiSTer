@@ -29,11 +29,15 @@
 // Image (ld_*): bytes 0000-3FFF the ROM as the 8086 sees it at FC000;
 // 4000-47FF the CPU microcode, 512 words of 4 bytes, little endian.  The
 // card is absent until the last byte of an image has been written.
+//
+// halt stops the 8086's clock: a bus cycle in flight still completes, no
+// new one starts.
 `default_nettype none
 module m20_apb (
   input  logic        clk,           // 48 MHz
   input  logic        rst_n,
   input  logic        fitted,
+  input  logic        halt,
 
   input  logic        ld_we,
   input  logic [14:0] ld_addr,
@@ -77,6 +81,8 @@ module m20_apb (
     else                            div_q <= div_q + 3'd1;
   end
   assign ce8 = div_q == CE_LAST;
+  logic ce_c;                         // the 8086's clock
+  assign ce_c = ce8 && !halt;
 
   // ---- image loaded ---------------------------------------------------------------
   // A download restarts at byte 0: the card is pulled until it completes.
@@ -135,7 +141,7 @@ module m20_apb (
   logic [15:0] c_din, c_dout;
   logic        c_rd, c_wr, c_io, c_word, c_inta, c_ready;
   z8086 u_cpu (
-    .clk(clk), .ce(ce8), .reset_n(own_q),
+    .clk(clk), .ce(ce_c), .reset_n(own_q),
     .addr(c_addr), .din(c_din), .dout(c_dout), .wr(c_wr), .rd(c_rd), .io(c_io),
     .word(c_word), .ready(c_ready), .intr(present && (vi || nvi)), .nmi(!nmi_n), .inta(c_inta),
     .uc_we(uc_we), .uc_addr(ld_addr[10:2]), .uc_data({ld_data[4:0], uc_lo_q})
@@ -167,9 +173,9 @@ module m20_apb (
   logic live_q;
   always_ff @(posedge clk) begin
     if (!own_q)   live_q <= 1'b0;
-    else if (ce8) live_q <= 1'b1;
+    else if (ce_c) live_q <= 1'b1;
   end
-  assign start = ce8 && live_q && (c_rd || c_wr || c_inta) && !rq_q;
+  assign start = ce_c && live_q && (c_rd || c_wr || c_inta) && !rq_q;
   assign rom_a = rq_a[13:1];
 
   logic [15:0] loc_data;
@@ -181,7 +187,7 @@ module m20_apb (
       rq_bus <= 1'b0; rq_a <= 20'd0; rq_d <= 16'd0; rq_za <= 16'd0; rq_sn <= 4'd0;
       inta2_q <= 1'b0; nvi_sel_q <= 1'b0; lat_q <= 2'd0; rdy_q <= 1'b0; din_q <= 16'hFFFF;
     end else begin
-      if (ce8 && rdy_q) rdy_q <= 1'b0;
+      if (ce_c && rdy_q) rdy_q <= 1'b0;
       if (ce8 && lat_q != 2'd0) lat_q <= lat_q - 2'd1;
       if (start) begin
         rq_q    <= 1'b1;
