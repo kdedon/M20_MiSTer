@@ -5,6 +5,7 @@
 #                  each block's own lint target
 #   make tb        every block bench (the bus bench runs the boot ROM: minutes)
 #   make tb-core   the whole machine: boot ROM to the disk boot
+#   make tb-load   firmware downloads, picks against boot files
 #   make build     full Quartus compile
 
 ROOT := $(CURDIR)
@@ -21,9 +22,9 @@ include mk/apb.mk
 CORE_SRCS := $(BUS_SRCS) $(VIDEO_SRCS) $(PERIPH_SRCS) $(FDC_SRCS) $(HDC_SRCS) $(EXP_SRCS) $(APB_SRCS) $(ROOT)/rtl/m20_core.sv
 CORE_VFLAGS := $(PERIPH_VFLAGS) $(ROOT)/lint/apb.vlt
 
-.PHONY: lint lint-core tb tb-core build clean
+.PHONY: lint lint-core lint-load tb tb-core tb-load build clean
 
-lint: lint-core lint-bus lint-video lint-periph lint-fdc lint-hdc lint-exp
+lint: lint-core lint-load lint-bus lint-video lint-periph lint-fdc lint-hdc lint-exp
 	@# Quartus 17 sizes N'(... int'(x) ...) as one bit: the index silently loses bits.
 	@if grep -rnE "[0-9]'\([^;]*int'\(" rtl --include='*.sv' --exclude-dir=vendor M20.sv; then echo "lint: size cast of an int' cast"; exit 1; fi
 	@echo "lint: clean"
@@ -31,7 +32,13 @@ lint: lint-core lint-bus lint-video lint-periph lint-fdc lint-hdc lint-exp
 lint-core:
 	$(VERILATOR) --lint-only -Wall --top-module m20_core $(CORE_VFLAGS) $(CORE_SRCS)
 
-tb: tb-bus tb-video tb-periph tb-fdc tb-hdc tb-exp
+lint-load:
+	$(VERILATOR) --lint-only -Wall --top-module m20_rom_load $(ROOT)/rtl/host/m20_rom_load.sv
+
+tb: tb-bus tb-video tb-periph tb-fdc tb-hdc tb-exp tb-load
+
+tb-load:
+	$(MAKE) -C tb/load
 
 tb-core:
 	$(MAKE) -C tb/core

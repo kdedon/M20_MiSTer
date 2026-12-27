@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build apb.rom (hps_io ioctl index 0x80 = boot2.rom, or Load APB ROM) for
+# Build apb.rom (hps_io ioctl index 0x80 = boot2.rom, or the BIOS page APB ROM entry, FC7) for
 # the APB 1086 card.
 #
 #   scripts/make_apb_rom.sh [out] [rom]

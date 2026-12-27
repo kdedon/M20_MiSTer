@@ -253,7 +253,7 @@ the chip's samples at four times their level onto the buzzer, clipped to 16 bits
 
 `m20_sp0256` runs the chip's microsequencer and 12-pole LPC filter from
 the 2 KB mask ROM at chip address 0x1000 (`boot3.rom`, ioctl index 0xC0,
-or OSD F4). At each 10 kHz tick (4800 clocks) the sequencer executes
+or BIOS FC9). At each 10 kHz tick (4800 clocks) the sequencer executes
 until an instruction loads a repeat count, then one sample is made:
 excitation (impulse every `per` samples, or the 15-bit LFSR noise when
 `per` = 0), optional interpolation of amplitude and period, then six
@@ -311,7 +311,7 @@ when the sequencer decodes) and one M10K; its multiply is built in logic.
 | `tb/exp/tb_sound.sv` | `m20_sound` on the I/O bus: decode, register read-back masks, I/O ports, deselect, tone period (TP 200, 0x234, 1, 0), envelope step timing (shape 0x0D) and sawtooth period (0x08), the stereo mix |
 | `tb/exp/tb_speech.sv` | `m20_speech` on the I/O bus: decode (0x41 only, nothing with the card out); without a ROM, LRQ drops on a write, reasserts within a noise period, a write while busy is dropped, output silent; with a synthetic ROM (`sp0256_test.hex`, every load/delta opcode, SETMODE, JMP, JSR/RTS, PAUSE, interpolation, noise) three allophones written by polling D0, LRQ held while one plays, and 2100 samples equal to a C model of MAME's algorithm |
 | `tb/exp/tb_sp0256.sv` | `m20_sp0256` on the real `al2.bin` (`make AL2=<file>`, skipped without it) against a sample-stepped copy of MAME's sequencer and filter: "daisy bell" (177 allophones written as soon as LRQ is up) every take time and the hash of 173306 samples; "scott was here" written 1000 samples after each LRQ, so the chip halts and rings between allophones |
-| `tb/exp/tb_spk_load.sv` | the real `al2.bin` (`make AL2=<file>`, skipped without it) through `hps_io` and `m20_spk_load` as boot3.rom, then MAME's order through OSD F4, then an APB download that must not write: every byte in MAME's order, allophone 0x3C taken within a noise period, a second command held, and 2484 samples (count, non-zero count, hash, first) equal to the C model |
+| `tb/exp/tb_spk_load.sv` | the real `al2.bin` (`make AL2=<file>`, skipped without it) through `hps_io` and `m20_spk_load` as boot3.rom, then MAME's order through BIOS FC9, then an APB download that must not write: every byte in MAME's order, allophone 0x3C taken within a noise period, a second command held, and 2484 samples (count, non-zero count, hash, first) equal to the C model |
 | `tb/core/tb_core.sv` `+twin`, `+ieee` | the ROM's and PCOS's device checks with the cards fitted; with `+sertx`, TWINTEST under PCOS 2.0f |
 | `tb/core/tb_core.sv` `+gpibdev` | an IEEE-488 device on the card's bus (listener, talker of a fixed reply with EOI, serial poll status 0x01); `+ieeelog` logs the card's ports |
 | `tb/core` `make twintest` | TWINTEST's codefile on the whole core without PCOS (`twinrom.s`: reset vector, PSA, console calls to port 0x51): card found, banners on M, A and B, each status, the TxRDY polls, echoes and console lines for bytes on A, B and M, ESC ends |

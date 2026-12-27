@@ -29,7 +29,7 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 ## Installation
 
 - Copy `releases/M20_*.rbf` to `_Computer/`.
-- Put ROM 2.x in `games/M20/boot0.rom` (or `boot.rom`) and ROM 1.x in `games/M20/boot1.rom`; both are loaded at start.
+- Put ROM 2.x in `games/M20/boot0.rom` and ROM 1.x in `games/M20/boot1.rom`; both are loaded at start.
 - Put disk images in `games/M20/`.
 
 ### Boot ROM
@@ -41,17 +41,32 @@ scripts/make_boot_rom.sh 2.0f games/M20/boot0.rom   # versions 1.0, 1.0bc, 2.0d,
 scripts/make_boot_rom.sh 1.0 games/M20/boot1.rom
 ```
 
-PCOS 1.x needs ROM 1.x, PCOS 2.x and later ROM 2.x. OSD **Boot ROM** picks one when both are loaded; with one, that one boots. **Load Firmware** replaces the picked ROM until the core is reloaded.
+PCOS 1.x needs ROM 1.x, PCOS 2.x and later ROM 2.x. OSD **Boot ROM** picks one when both are loaded; with one, that one boots.
+
+### BIOS page
+
+`boot0-3.rom` are the defaults. The OSD **BIOS** page loads other versions, or dumps as they circulate, without a script:
+
+| Entry | File |
+|---|---|
+| ROM 2.x image, ROM 1.x image | combined image, as `boot0.rom` / `boot1.rom` (ROM 2.x image: `.rom` only) |
+| ROM 2.x H (U54), L (U65); ROM 1.x H, L | one EPROM dump each, 4 KB (2732) or 8 KB (2764) |
+| Extension ROM | see below |
+| APB ROM | the 16 KB APB ROM as the 8086 sees it, or `boot2.rom` |
+| 8086 microcode | z8086 `ucode.hex` |
+| SP0256-AL2 ROM | as `boot3.rom` |
+
+A pick is remembered and loaded at each core start; it replaces its ROM, ignoring the matching part of `boot0-3.rom`, and resets the machine. Clear a pick in the file browser; the default returns when the core is next loaded. Main loads remembered picks in menu order, so one-chip picks override a combined-image pick of the same ROM at core start: clear the ones not wanted. A one-chip pick without a partner of the same size holds the machine in reset while that ROM boots.
 
 ROMs are not included.
 
 ### Extension ROM
 
-**Load extension ROM** takes up to 48 KB in the same format, 16 KB per socket pair (U55/U66 at <7>4000, U56/U67 at <7>8000, U57/U68 at <7>C000); an 8 KB image appears twice in its socket. The boot ROM starts it when the `,` key is held at power-on and <7>4008 holds AAAA5555.
+BIOS **Extension ROM** takes up to 48 KB in the same format, 16 KB per socket pair (U55/U66 at <7>4000, U56/U67 at <7>8000, U57/U68 at <7>C000); an 8 KB image appears twice in its socket. The boot ROM starts it when the `,` key is held at power-on and <7>4008 holds AAAA5555.
 
 ### APB 8086 ROM
 
-`boot2.rom` (loaded at start, or with **Load APB ROM**) is 18432 bytes: the 16 KB APB ROM as the 8086 sees it at FC000 (U11 even bytes, U12 odd), then the 8086 microcode. The script fetches the microcode from the z8086 repository:
+`boot2.rom` is 18432 bytes: the 16 KB APB ROM as the 8086 sees it at FC000 (U11 even bytes, U12 odd), then the 8086 microcode. The script fetches the microcode from the z8086 repository:
 
 ```
 scripts/make_apb_rom.sh games/M20/boot2.rom
@@ -59,7 +74,7 @@ scripts/make_apb_rom.sh games/M20/boot2.rom
 
 ### SP0256-AL2 ROM
 
-The speech card needs the chip's 2 KB mask ROM as `games/M20/boot3.rom` (loaded at start), or loaded with **Load SP0256-AL2 ROM**: `al2.bin` from http://spatula-city.org/~im14u2c/sp0256-al2/ (distributed with Microchip's permission) or MAME's `sp0256-al2.bin`; the core takes either bit order. Without it the card answers but stays silent.
+The speech card needs the chip's 2 KB mask ROM as `games/M20/boot3.rom` (loaded at start), or picked on the BIOS page: `al2.bin` from http://spatula-city.org/~im14u2c/sp0256-al2/ (distributed with Microchip's permission) or MAME's `sp0256-al2.bin`; the core takes either bit order. Without it the card answers but stays silent.
 
 Speech demo: the board's Forth words in [sbelectronics/olivetti](https://github.com/sbelectronics/olivetti) `forth/say.f` (`41 in 1 and` waits for LRQ, `41 out` sends an allophone). Copy `c/build/lbforth.cmd` and `forth/say.f` to a PCOS disk (e.g. with Christian Groessler's `m20` floppy tool), run `lbforth` and load or type `say.f`; it says "Scott was here".
 
@@ -123,10 +138,7 @@ Set the twin card On, reset (the cards are fitted at reset), boot the disk with 
 | Sound card | Fit the AY-3-8910 card |
 | Speech card | Fit the SP0256-AL2 card |
 | Disk swap guard | On (default) or Off; see below |
-| Load Firmware | Load a boot ROM into the picked slot |
-| Load extension ROM | Load the extension sockets |
-| Load APB ROM | Load the APB image |
-| Load SP0256-AL2 ROM | Load the speech chip's ROM |
+| BIOS | Optional ROMs; see [BIOS page](#bios-page) |
 | Reset | |
 
 Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v9.CFG`; delete it to return to the defaults.
