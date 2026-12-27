@@ -46,7 +46,9 @@ has been loaded: `loaded_q` sets at the image's last byte (0x47FF) and
 clears when a download writes byte 0, so a missing or partial image
 leaves the card absent instead of starting an 8086 on zeroed ROM and
 microcode. The 8086 is in reset unless the latch is set and the Z8001 has
-granted the bus; a machine reset or the card absent clears the latch. `live_q`
+granted the bus; a machine reset or the card absent clears the latch.
+`halt` (the disk swap guard) gates the 8086's clock enable (`ce_c = ce8 &
+~halt`): a Z-bus cycle in flight completes, no request starts. `live_q`
 ignores the CPU's strobes until its first `ce8` out of reset, because
 z8086's `inta` is not cleared by its reset.
 

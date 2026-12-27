@@ -122,6 +122,7 @@ Set the twin card On, reset (the cards are fitted at reset), boot the disk with 
 | APB 8086 card | Fit the card. ROM 2.x then asks "Select Alternate CPU (y/n)?" |
 | Sound card | Fit the AY-3-8910 card |
 | Speech card | Fit the SP0256-AL2 card |
+| Disk swap guard | On (default) or Off; see below |
 | Load Firmware | Load a boot ROM into the picked slot |
 | Load extension ROM | Load the extension sockets |
 | Load APB ROM | Load the APB image |
@@ -129,6 +130,8 @@ Set the twin card On, reset (the cards are fitted at reset), boot the disk with 
 | Reset | |
 
 Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v9.CFG`; delete it to return to the defaults.
+
+Changing or ejecting a hard disk image after the machine has used it halts the machine until Reset, so nothing is written to the new image; writes from the last ~0.1 s before the change may be missing from the old one. OSD Disk swap guard Off allows swaps, as on real hardware.
 
 Lines run at 18.3–18.75 kHz, as on the M20, so direct video and analog VGA need a multisync monitor, or `forced_scandoubler=1`.
 

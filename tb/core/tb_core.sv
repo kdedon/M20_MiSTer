@@ -160,7 +160,7 @@ module tb_core;
     .fd_buff_addr(d_buff_addr), .fd_buff_dout(d_buff_dout), .fd_buff_din(fd_din),
     .fd_buff_wr(d_buff_wr),
     .hd_mounted(d_mounted[3:2]), .hd_lba(hd_lba), .hd_rd(hd_rd), .hd_wr(hd_wr),
-    .hd_ack(d_ack[3:2]), .hd_buff_din(hd_din),
+    .hd_ack(d_ack[3:2]), .hd_buff_din(hd_din), .cfg_guard(1'b1), .disk_halt(),
     .ps2_key(ps2_key), .osd_active(1'b0), .kbd_layout(layout),
     .ser_rxd(ser_rxd), .ser_txd(ser_txd),
     .ser_rts_n(ser_rts_n), .ser_dtr_n(ser_dtr_n),

@@ -12,6 +12,8 @@
 //     boot.rom word, or 0xFFFF;
 //   * SEGT after each /AS: status 1000-1101 with SN >= 16;
 //   * port 0x21: read = {cfg, 1, za, latch[2:0]}, write latch outputs.
+// Bus hold once memory is sized: /BUSACK only between bus cycles, no CPU
+// strobe for HOLD clocks while granted, then the boot goes on.
 // Ordered milestones: reset vector, overlay clear on clrb <4>FFFF, memory
 // size at memtest_ok, SEGT on ld r1,<7F>0000, check_devices, then the device
 // probes up to chk_disk (VI test passed).
@@ -48,6 +50,7 @@ module tb_bus;
   logic pic_int, pic_inta_n, pit_out2, crt_fetch;
   logic [1:0] fdc_ds; logic fdc_motor, fdc_dden_n, fdc_tg43;
   logic ce16, ce_pit, ce_usart, ce_fdc;
+  logic busreq_n = 1'b1, busack_n;
 
   m20_mainboard #(.PROM_FILE("../../rtl/bus/m20_prom.hex")) dut (
     .clk(clk), .rst_n(rst_n), .ce16(ce16), .ce_pit(ce_pit), .ce_usart(ce_usart), .ce_fdc(ce_fdc),
@@ -67,7 +70,7 @@ module tb_bus;
     .cs_exp(1'b0), .exp_rdata(8'hFF), .cs_exp16(1'b0), .exp_rdata16(16'hFFFF),
     .pic_int(pic_int), .pic_inta_n(pic_inta_n), .pit_out2(pit_out2), .crt_fetch(crt_fetch),
     .fdc_ds(fdc_ds), .fdc_motor(fdc_motor), .fdc_dden_n(fdc_dden_n), .fdc_tg43(fdc_tg43),
-    .ext_busreq_n(1'b1), .ext_nmi_n(1'b1), .ext_busack_n(), .ext_clk_rise(), .ext_as_n(1'b1),
+    .ext_busreq_n(busreq_n), .ext_nmi_n(1'b1), .ext_busack_n(busack_n), .ext_clk_rise(), .ext_as_n(1'b1),
     .ext_ds_n(1'b1), .ext_ad(16'h0000), .ext_ad_drive(1'b0), .ext_sn(7'd0), .ext_st(4'd0),
     .ext_r_w(1'b1), .ext_b_w(1'b0), .ext_rdata(), .nvi()
   );
@@ -90,6 +93,29 @@ module tb_bus;
     .pic_int(pic_int), .pic_inta_n(pic_inta_n), .pit_out2(pit_out2),
     .n_kbd_tx(n_kbd_tx), .n_inta(n_inta)
   );
+
+  // ---- bus hold ----
+  localparam int HOLD = 20000;
+  bit held_ok = 1'b0;
+  initial begin
+    int t, bad;
+    wait (stage == 3);
+    repeat (1000) @(posedge clk);
+    busreq_n <= 1'b0;
+    for (t = 0; t < 2000 && busack_n !== 1'b0; t++) @(posedge clk);
+    if (busack_n !== 1'b0) fail("no /BUSACK for /BUSREQ");
+    else begin
+      if (!dut.z_as_n || !dut.z_ds_n) fail("/BUSACK inside a bus cycle");
+      bad = 0;
+      repeat (HOLD) begin
+        @(posedge clk);
+        if (!dut.z_as_n || !dut.z_ds_n || busack_n) bad++;
+      end
+      if (bad != 0) fail($sformatf("bus hold: %0d clocks with a CPU strobe or no /BUSACK", bad));
+      else held_ok = 1'b1;
+    end
+    busreq_n <= 1'b1;
+  end
 
   // CRT fetch every 64 clocks (1.333 us).
   int crt_ph = 0;
@@ -468,6 +494,7 @@ module tb_bus;
     $display("       port 0x21 %0d reads %0d writes, %0d keyboard bytes, %0d plane writes, last IF1 <%02h>%04h",
              lat_reads, lat_writes, n_kbd_tx, n_vram, last_pc[22:16], last_pc[15:0]);
     if (stage < 6) fail($sformatf("stopped at milestone '%s'", stage_name[stage]));
+    if (!held_ok) fail("bus hold not done");
     if (errors == 0) $display("PASS");
     else $fatal(1, "%0d errors", errors);
     $finish;

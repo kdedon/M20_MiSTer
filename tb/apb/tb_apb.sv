@@ -15,6 +15,8 @@
 //     after the HLT, REP STOSW yields at the prefix, CLI; HLT stays halted, a
 //     reset clears IF; TF single step around MOV SS, INT n, an odd-stack PUSH
 //     and REP.
+//  4. Halt in run 1: no bus cycle or 8086 request while held; the program
+//     then runs on and passes.
 // Run 1 ends with OUT 7FFA, run 2 (NVI raised from the start) in CLI; HLT and a
 // machine reset.
 // The model's CPU clock rises at random 12-19 clock spacing; /BUSACK
@@ -86,9 +88,10 @@ module tb_apb;
   logic [15:0] io_addr;
   logic        io_act, io_end;
   logic        vi = 1'b0, nvi = 1'b0;
+  logic        halt = 1'b0;
 
   m20_apb dut (
-    .clk, .rst_n, .fitted, .ld_we, .ld_addr, .ld_data,
+    .clk, .rst_n, .fitted, .halt, .ld_we, .ld_addr, .ld_data,
     .busreq_n, .nmi_n, .busack_n, .clk_rise, .as_n, .ds_n, .ad, .ad_drive, .sn, .st,
     .r_w, .b_w, .rdata, .io_addr, .io_act, .io_end, .vi, .nvi, .run
   );
@@ -118,7 +121,11 @@ module tb_apb;
 
   logic        as_q = 1'b1, ds_q = 1'b1;
   logic [15:0] a_l;  logic [3:0] sn_l, st_l; logic rw_l, bw_l;
-  int n_nviack = 0, n_viack = 0, n_mem = 0, n_io = 0;
+  int n_nviack = 0, n_viack = 0, n_mem = 0, n_io = 0, n_as = 0, n_start = 0;
+  always @(posedge clk) begin
+    if (as_q && !as_n) n_as++;
+    if (dut.start) n_start++;
+  end
   typedef struct { logic [15:0] a; logic w; logic b; logic [15:0] d; } io_t;
   io_t io_log[$];
   function automatic io_t mk(input logic [15:0] a, input logic w, input logic b, input logic [15:0] d);
@@ -283,6 +290,20 @@ module tb_apb;
     // interrupts on the program's signal
     wait (io_log.size() == 7);
     if (io_log[6].a != 16'h0181 || io_log[6].d[7:0] != 8'h01) fail("no interrupt signal write");
+    if (pass == 1) begin                            // halt: the cycle in flight ends, then nothing
+      int na, ns;
+      halt <= 1'b1;
+      repeat (400) @(posedge clk);
+      if (!as_n || !ds_n) fail("halt: a bus cycle left open");
+      na = n_as; ns = n_start;
+      repeat (20000) @(posedge clk);
+      if (n_as != na || n_start != ns) fail($sformatf("halted: %0d bus cycles, %0d requests", n_as - na, n_start - ns));
+      if (busack_n || !run) fail("halted: bus released");
+      halt <= 1'b0;
+      ns = n_start;
+      repeat (400) @(posedge clk);
+      if (n_start == ns) fail("no requests after the halt");
+    end
     repeat (200) @(posedge clk);
     nvi <= 1'b1;
     t0 = 0;
