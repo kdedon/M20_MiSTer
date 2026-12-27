@@ -1,7 +1,8 @@
 # System -- theory of operation
 
 RTL: `M20.sv` (the MiSTer `emu` shell), `rtl/m20_core.sv` (the machine),
-`rtl/host/disk_stream.sv` (image streaming), `rtl/sdram/c900_sdram.sv`
+`rtl/host/disk_stream.sv` (image streaming), `rtl/host/m20_rom_load.sv`
+(firmware downloads), `rtl/sdram/c900_sdram.sv`
 (DRAM port), `rtl/common/c900_rom.sv`, `c900_rst_sync.sv`, `c900_sync2.sv`,
 `rtl/pll.v`.
 
@@ -44,9 +45,8 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | 122:121 | Aspect ratio | `VIDEO_ARX/ARY` |
 | 124:123 | Scale | `video_freak` `SCALE`: normal, V-integer, narrower or wider HV-integer |
 
-`S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); `F1`
-(index 1) loads a boot ROM, `F2` (index 2) the extension sockets, `F3`
-(index 3) the APB image, `F4` (index 4) the SP0256-AL2 ROM. `v,9` names
+`S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); page `P1`
+(BIOS) holds the `FC0`-`FC9` ROM picks (section 4). `v,9` names
 the settings file `M20_v9.CFG`. `I,Disk changed: Reset to continue;`
 is info message 1: `info_req = disk_halt & ~OSD_STATUS`, raised again each
 time the OSD closes while the machine is halted.
@@ -79,7 +79,7 @@ Everything in the core is a clock enable from `clk_sys` (table in
 ```
  RESET --(c900_sync2, INIT 1)--> reset_in --+
  status[0] (held by Main until the mounts are in) --> hps_rst --+
- status[0], buttons[1], ioctl_download, ~sdram_ready ----------+--> reset_req (registered)
+ status[0], buttons[1], ld_busy, ~sdram_ready -----------------+--> reset_req (registered)
                                                                       |
  pll_locked ---------------------------> c900_rst_sync -----------> rst_n
 ```
@@ -88,8 +88,9 @@ Everything in the core is a clock enable from `clk_sys` (table in
   then Low: Main holds the reset bit from the core load until the options,
   boot ROMs and the start-up mounts are in, so the machine never runs
   before them. That is power-on, not a reset press.
-- `ioctl_download` of any index resets the machine, so a ROM load restarts
-  it with the new image. `~sdram_ready` keeps it in reset until the SDRAM
+- A download of any index (`ld_busy`: `ioctl_download`, plus the last
+  microcode writes) resets the machine, so a ROM load restarts it with the
+  new image. `~sdram_ready` keeps it in reset until the SDRAM
   controller has initialised.
 - `c900_rst_sync` asserts asynchronously (`arst | ~pll_locked`) and
   releases two clocks after both are clear.
@@ -104,26 +105,44 @@ Everything in the core is a clock enable from `clk_sys` (table in
 
 ## 4. Firmware loading
 
-`ioctl_index[7:0]` identifies the file; `[5:0]` is the `F` slot number in
-`CONF_STR`, `[7:6]` the file-type position. The shell decodes:
+`m20_rom_load` decodes `ioctl_index`: `[5:0]` is the `F` slot number in
+`CONF_STR`, `[15:6]` the file-type position. Boot files have `[5:0] = 0`
+(`bootN.rom` at index N << 6).
 
-| file | index | enable | target |
-|---|---|---|---|
-| `boot0.rom` (or `boot.rom`) at core start | `[7:0] == 0` | `rom_wr`, `rom_ext = 0`, `rom_slot = 0` | boot slot 0 (ROM 2.x), 16 KB max (`ioctl_addr[15:14] == 0`) |
-| `boot1.rom` at core start | `[7:0] == 0x40` | `rom_wr`, `rom_ext = 0`, `rom_slot = 1` | boot slot 1 (ROM 1.x) |
-| Load Firmware | `[5:0] == 1` | `rom_wr`, `rom_ext = 0`, `rom_slot = status[1]` | the picked slot |
-| Load extension ROM | `[5:0] == 2` | `rom_wr`, `rom_ext = 1` | sockets U55-U57/U66-U68, 48 KB (`ioctl_addr[26:16] == 0`) |
-| `boot2.rom` at start | `[7:0] == 0x80` | `apb_ld_we` | APB ROM and microcode, 32 KB window (`ioctl_addr[26:15] == 0`) |
-| Load APB ROM | `[5:0] == 3` | same | same |
-| `boot3.rom` at start | `[7:0] == 0xC0` | `spk_rom_we` (`m20_spk_load`) | SP0256-AL2 mask ROM, 2 KB ([EXPANSION.md](EXPANSION.md)) |
-| Load SP0256-AL2 ROM | `[5:0] == 4` | same | same |
+| file | index | target |
+|---|---|---|
+| `boot0.rom`, FC0 ROM 2.x image | `[7:0] == 0x00` | boot slot 0 (ROM 2.x), 16 KB max |
+| `boot1.rom` | `[7:0] == 0x40` | boot slot 1 (ROM 1.x) |
+| FC1 ROM 1.x image | `[5:0] == 1` | boot slot 1 |
+| FC2 / FC3 ROM 2.x H / L | `[5:0] == 2 / 3` | slot 0, byte 2k / 2k+1 = chip byte k, 8 KB max per chip |
+| FC4 / FC5 ROM 1.x H / L | `[5:0] == 4 / 5` | slot 1, likewise |
+| FC6 Extension ROM | `[5:0] == 6` | sockets U55-U57/U66-U68, 48 KB (`rom_ext = 1`) |
+| `boot2.rom`, FC7 APB ROM | `[7:0] == 0x80`, `[5:0] == 7` | APB ROM (0000-3FFF) and microcode (4000-47FF) |
+| FC8 8086 microcode | `[5:0] == 8` | microcode: hex text, one word per line, written as 4 bytes at 4000 + 4n |
+| `boot3.rom`, FC9 | `[7:0] == 0xC0`, `[5:0] == 9` | SP0256-AL2 mask ROM, 2 KB ([EXPANSION.md](EXPANSION.md)) |
+
+Main loads remembered `FC` picks at core start before `boot0-3.rom`, and a
+pick on `FC0` suppresses `boot0.rom`. A pick that writes a region (slot 0,
+slot 1, APB ROM, microcode, speech ROM) sets a flag that power-up clears
+and nothing else; while it is set, boot file writes to that region are
+dropped and the rest of the file loads. Index 0x00 is a boot file only
+while `hps_rst` (Main's start-up phase) is High; later it is an FC0 pick.
+Main's menu takes `F` slot digits 0-9 only, so the page holds ten entries.
+
+Clearing a pick in the file browser takes effect at the next core load:
+nothing clears the flag before. Picks load in `CONF_STR` order, so one-chip
+picks (FC2-FC5) overwrite a combined-image pick (FC0, FC1) of the same slot
+at core start. Per slot, `m20_rom_load` records which lanes a pick wrote
+and whether each chip is above 4 KB (a combined image writes both). A slot
+with one lane picked, or two of different sizes, sets `bad[slot]`;
+`reset_req` holds the machine while the boot slot is bad. The flag still
+masks the slot, so picking the missing chip completes the pair.
 
 `rom_start` is a one-clock pulse at the rise of `ioctl_download` for a
-ROM index: the boot ROM forgets the previous image's size so that an 8 KB
-image loaded after a 16 KB one appears twice in its socket
-([MAINBOARD.md](MAINBOARD.md) section 6). Index 0x80 is excluded from
-`rom_index` by the `[7:0]` compare, so `boot2.rom` never lands in a
-boot slot.
+socket download not dropped: the boot ROM forgets the previous image's
+size so that an 8 KB image loaded after a 16 KB one appears twice in its
+socket ([MAINBOARD.md](MAINBOARD.md) section 6). A one-chip dump sets the
+size the same way: chip byte 4096 lands at slot byte 8192.
 
 ## 5. Memory
 
@@ -298,7 +317,7 @@ reads throughout. No fit or Fmax numbers are recorded in the repository.
 
 | item | status |
 |---|---|
-| Reset on every `ioctl_download` (APB image included) | this implementation's choice; `ARCHITECTURE.md` lists only `rom_loading` |
+| Reset on every ROM download (APB image included) | this implementation's choice; `ARCHITECTURE.md` lists only `rom_loading` |
 | `hps_rst` power-on sequence (`status[0]` seen High then Low) | relies on Main holding the reset bit through the start-up mounts |
 | 100 ms quiet flush, 32-block runs | chosen for the hps_io block rate; not a hardware property |
 | Hard disk `bpc = 99` and `UMAX = 99` | the card's fixed 6 x 33 x 256 B geometry ([HARDDISK.md](HARDDISK.md)) |
@@ -311,9 +330,10 @@ reads throughout. No fit or Fmax numbers are recorded in the repository.
 |---|---|
 | `tb/core/tb_core.sv` (`make tb-core`) | the whole `m20_core` with `sdram_lat`, `disk_stream` fed by an image-backed block server (`fb_io.cpp`), boot ROMs through the ioctl path (`+rom1`, `+pick`, `+romcheck` check the slot fetched at reset), a scripted PS/2 injector; ordered boot ROM milestones to the PCOS prompt, frames to PPM, optional hard disk, extension ROM, cards and APB (`+apb`) |
 | `tb/sdram/tb_sdram.sv` | `c900_sdram` with the vendored controller against timing-checking SDRAM models: every read acked exactly `READ_LAT` clocks after it is first seen, refresh placement |
+| `tb/load/tb_rom_load.sv` (`make tb-load`) | `hps_io`, `m20_rom_load`, the boot ROM sockets, `m20_apb` and `m20_spk_load` with synthetic images in Main's order (picks, then `boot0-3.rom`): boot files alone match a reference decode of the boot indexes cycle by cycle; a picked region drops its boot file writes and the rest loads; one-chip pairs interleave (2732 repeats above 8 KB, 2764 fills 16 KB); hex microcode; FC0 after start-up; a lone H pick, then H 8 KB with L 4 KB, keep slot 0 bad until the matching L; every load inside one unbroken reset. Built with `MASK=0` the pick scenarios must fail |
 | `tb/fdc`, `tb/hdc` | `disk_stream` under the controllers against a behavioural hps_io server, file contents compared after write-back ([FLOPPY.md](FLOPPY.md), [HARDDISK.md](HARDDISK.md)) |
 
-`M20.sv` itself has no bench; it is exercised on hardware. On a MiSTer
+Apart from the firmware decode, `M20.sv` has no bench; it is exercised on hardware. On a MiSTer
 (build da5fb70): ROM 1.0 and 2.0f boot PCOS 1.x to 4.1a; MS-DOS 2.0 boots
 on the APB; the hard disk formats (`vformat`) and installs (`hdisk`);
 floppy writes persist in the image; RS-232 works both ways in OLITERM at

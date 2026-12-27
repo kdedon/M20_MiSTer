@@ -41,9 +41,11 @@ cycles exactly as to the Z8001's.
  run_q & ~busack_n --> own --> own_q (registered) = 8086 reset_n and the reset of every bus-side flop
 ```
 
-The card is present (`present = fitted & loaded_q`) only once an image
-has been loaded: `loaded_q` sets at the image's last byte (0x47FF) and
-clears when a download writes byte 0, so a missing or partial image
+The card is present (`present = fitted & rom_ok_q & uc_ok_q`) only once
+both parts have been loaded: each flag sets at its part's last byte
+(0x3FFF, 0x47FF) and clears when a download writes the part's first byte
+(0x0000, 0x4000), so the parts may come from different files and a
+missing or partial image
 leaves the card absent instead of starting an 8086 on zeroed ROM and
 microcode. The 8086 is in reset unless the latch is set and the Z8001 has
 granted the bus; a machine reset or the card absent clears the latch.

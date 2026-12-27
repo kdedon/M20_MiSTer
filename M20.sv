@@ -76,11 +76,19 @@ localparam CONF_STR = {
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[124:123],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
 	"-;",
-	"F1,ROMBIN,Load Firmware;",
-	"F2,ROMBIN,Load extension ROM;",
-	"F3,ROM,Load APB ROM;",
-	"F4,ROM,Load SP0256-AL2 ROM;",
+	"P1,BIOS;",
 	"R[0],Reset;",
+
+	"P1FC0,ROM,ROM 2.x image;",
+	"P1FC1,ROMBIN,ROM 1.x image;",
+	"P1FC2,ROMBIN,ROM 2.x H (U54);",
+	"P1FC3,ROMBIN,ROM 2.x L (U65);",
+	"P1FC4,ROMBIN,ROM 1.x H (U54);",
+	"P1FC5,ROMBIN,ROM 1.x L (U65);",
+	"P1FC6,ROMBIN,Extension ROM;",
+	"P1FC7,ROMBIN,APB ROM;",
+	"P1FC8,HEX,8086 microcode;",
+	"P1FC9,ROMBIN,SP0256-AL2 ROM;",
 	"v,9;",
 	"I,Disk changed: Reset to continue;",
 	"V,v",`BUILD_DATE
@@ -186,10 +194,11 @@ always @(posedge clk_sys) begin
 	if (hps_seen && !status[0]) hps_rst <= 1'b0;
 end
 
-wire sdram_ready;
+wire sdram_ready, ld_busy;
+wire [1:0] rom_bad;
 reg  reset_req = 1'b1;
 always @(posedge clk_sys)
-	reset_req <= reset_in | hps_rst | status[0] | buttons[1] | ioctl_download | ~sdram_ready;
+	reset_req <= reset_in | hps_rst | status[0] | buttons[1] | ld_busy | rom_bad[rom_boot] | ~sdram_ready;
 
 wire rst_n;
 c900_rst_sync u_rst (.clk(clk_sys), .arst(reset_req), .pll_locked(pll_locked), .rst_n(rst_n));
@@ -232,31 +241,24 @@ end
 
 ///////////////////////   FIRMWARE   /////////////////////////////
 
-// Boot images, up to 16 KB: boot0.rom or boot.rom (index 0) into the ROM
-// 2.x slot, boot1.rom (index 0x40) into the ROM 1.x slot, Load Firmware
-// (index 1) into the slot picked in the OSD.  Extension ROM (index 2): up
-// to 48 KB.
-wire rom_ext   = ioctl_index[5:0] == 6'd2;
-wire rom_fw    = ioctl_index[5:0] == 6'd1;
-wire rom_slot  = rom_fw ? status[1] : ioctl_index[6];
-wire rom_index = ioctl_index[7:0] == 8'h00 || ioctl_index[7:0] == 8'h40 || rom_fw || rom_ext;
-wire rom_wr    = ioctl_download && ioctl_wr && rom_index &&
-                 (ioctl_addr[26:16] == 11'd0) && (rom_ext || ioctl_addr[15:14] == 2'd0);
+wire        rom_wr, rom_ext, rom_slot, rom_start, apb_ld_we, spk_sel;
+wire [15:0] rom_addr;
+wire  [7:0] rom_data, apb_ld_data;
+wire [14:0] apb_ld_addr;
+m20_rom_load u_rom_load (
+	.clk(clk_sys), .boot_phase(hps_rst),
+	.ioctl_download(ioctl_download), .ioctl_wr(ioctl_wr), .ioctl_index(ioctl_index),
+	.ioctl_addr(ioctl_addr), .ioctl_dout(ioctl_dout), .busy(ld_busy), .bad(rom_bad),
+	.rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data), .rom_ext(rom_ext),
+	.rom_slot(rom_slot), .rom_start(rom_start),
+	.apb_we(apb_ld_we), .apb_addr(apb_ld_addr), .apb_data(apb_ld_data), .spk_sel(spk_sel)
+);
 
-reg  dl_q = 1'b0;
-always @(posedge clk_sys) dl_q <= ioctl_download;
-wire rom_start = ioctl_download && !dl_q && rom_index;
-
-// boot2.rom (index 0x80) or Load APB ROM (index 3): 18 KB APB image.
-wire apb_ld_we = ioctl_download && ioctl_wr && (ioctl_index[7:0] == 8'h80 || ioctl_index[5:0] == 6'd3) &&
-                 (ioctl_addr[26:15] == 12'd0);
-
-// boot3.rom (index 0xC0) or Load SP0256-AL2 ROM (index 4): 2 KB mask ROM.
 wire        spk_rom_we;
 wire [10:0] spk_rom_addr;
 wire  [7:0] spk_rom_data;
 m20_spk_load u_spk_load (
-	.clk(clk_sys), .ioctl_download(ioctl_download), .ioctl_wr(ioctl_wr), .ioctl_index(ioctl_index),
+	.clk(clk_sys), .ioctl_download(ioctl_download), .ioctl_wr(ioctl_wr), .sel(spk_sel),
 	.ioctl_addr(ioctl_addr), .ioctl_dout(ioctl_dout),
 	.we(spk_rom_we), .addr(spk_rom_addr), .data(spk_rom_data)
 );
@@ -381,10 +383,10 @@ m20_core u_core (
 	.cfg_ieee(cfg_ieee), .cfg_twin(cfg_twin), .cfg_sound(cfg_sound), .ser_sel(ser_sel),
 	.gpib_atn(), .gpib_ifc(), .gpib_src(), .gpib_dout(), .gpib_eoi(), .gpib_dac(),
 	.gpib_lstn(1'b0), .gpib_dav(1'b0), .gpib_din(8'h00), .gpib_ein(1'b0),
-	.rom_wr(rom_wr), .rom_addr(ioctl_addr[15:0]), .rom_data(ioctl_dout),
+	.rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data),
 	.rom_ext(rom_ext), .rom_slot(rom_slot), .rom_start(rom_start),
 	.rom_pick(status[1]), .rom_loaded(rom_loaded), .rom_boot(rom_boot),
-	.apb_fitted(cfg_apb), .apb_ld_we(apb_ld_we), .apb_ld_addr(ioctl_addr[14:0]), .apb_ld_data(ioctl_dout),
+	.apb_fitted(cfg_apb), .apb_ld_we(apb_ld_we), .apb_ld_addr(apb_ld_addr), .apb_ld_data(apb_ld_data),
 	.apb_run(apb_run),
 	.cfg_speech(cfg_speech), .spk_rom_we(spk_rom_we), .spk_rom_addr(spk_rom_addr),
 	.spk_rom_data(spk_rom_data), .speech(speech),

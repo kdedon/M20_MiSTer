@@ -36,7 +36,7 @@ module tb_spk_load;
   wire [10:0] rom_waddr;
   wire  [7:0] rom_wdata;
   m20_spk_load u_load (
-    .clk, .ioctl_download, .ioctl_wr, .ioctl_index, .ioctl_addr, .ioctl_dout,
+    .clk, .ioctl_download, .ioctl_wr, .sel(ioctl_index[7:0] == 8'hC0 || ioctl_index[5:0] == 6'd9), .ioctl_addr, .ioctl_dout,
     .we(rom_we), .addr(rom_waddr), .data(rom_wdata)
   );
 
@@ -157,14 +157,14 @@ module tb_spk_load;
       play("boot3.rom, al2.bin");
 
       nwe = 0;
-      download(8'h04, mame);
+      download(8'h09, mame);
       check("OSD writes", nwe, 2048);
       check("OSD bytes", nbad, 0);
       play("OSD, MAME dump");
 
       // Other downloads leave the ROM alone.
       nwe = 0;
-      download(8'h03, raw);
+      download(8'h07, raw);
       check("APB slot: no writes", nwe, 0);
       play("after APB download");
       finish();

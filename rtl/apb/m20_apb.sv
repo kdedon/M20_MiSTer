@@ -28,7 +28,7 @@
 //
 // Image (ld_*): bytes 0000-3FFF the ROM as the 8086 sees it at FC000;
 // 4000-47FF the CPU microcode, 512 words of 4 bytes, little endian.  The
-// card is absent until the last byte of an image has been written.
+// card is absent until both parts have been written to their last byte.
 //
 // halt stops the 8086's clock: a bus cycle in flight still completes, no
 // new one starts.
@@ -85,14 +85,16 @@ module m20_apb (
   assign ce_c = ce8 && !halt;
 
   // ---- image loaded ---------------------------------------------------------------
-  // A download restarts at byte 0: the card is pulled until it completes.
-  logic loaded_q = 1'b0;
+  // A part restarts at its first byte: the card is pulled until it completes.
+  logic rom_ok_q = 1'b0, uc_ok_q = 1'b0;
   logic present;
   always_ff @(posedge clk) begin
-    if (ld_we && ld_addr == 15'd0)           loaded_q <= 1'b0;
-    else if (ld_we && ld_addr == 15'h47FF)   loaded_q <= 1'b1;
+    if (ld_we && ld_addr == 15'h0000)        rom_ok_q <= 1'b0;
+    else if (ld_we && ld_addr == 15'h3FFF)   rom_ok_q <= 1'b1;
+    if (ld_we && ld_addr == 15'h4000)        uc_ok_q <= 1'b0;
+    else if (ld_we && ld_addr == 15'h47FF)   uc_ok_q <= 1'b1;
   end
-  assign present = fitted && loaded_q;
+  assign present = fitted && rom_ok_q && uc_ok_q;
 
   // ---- handshake ------------------------------------------------------------------
   logic hs_hit, hs_set, hs_clr, run_q, own, own_q;

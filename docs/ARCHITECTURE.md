@@ -22,7 +22,7 @@ All other timing is clock enables from `clk`:
 | `ce_crtc` | 750 kHz | `ce_pix` ÷16 | MC6845 CLK |
 
 Resets are active-low `rst_n` with synchronous release.
-- **Machine:** `RESET | status[0] | buttons[1] | ioctl_download | ~sdram_ready`, plus power-on until Main has sent the options, boot ROMs and the mounts.
+- **Machine:** `RESET | status[0] | buttons[1] | ld_busy | ~sdram_ready` (`ld_busy`: a ROM download), plus power-on until Main has sent the options, boot ROMs and the mounts.
 - **SDRAM:** PLL lock only, so memory survives a machine reset as DRAM does.
 
 ## 2. Blocks
@@ -53,7 +53,8 @@ M20.sv          hps_io, CONF_STR, pll, SDRAM, disk_stream, video_mixer, UART
 | `rtl/bus/` | `m20_mainboard` | `tb/bus/` |
 | `rtl/video/` | `m20_video` | `tb/video/` |
 | `rtl/periph/` | each module | `tb/periph/` |
-| `rtl/fdc/`, `rtl/host/` | `m20_fdc` | `tb/fdc/` |
+| `rtl/fdc/`, `rtl/host/disk_stream.sv` | `m20_fdc` | `tb/fdc/` |
+| `rtl/host/m20_rom_load.sv` | `m20_rom_load` | `tb/load/` |
 | `rtl/hdc/` | `m20_hdc` | `tb/hdc/` |
 | `rtl/exp/` | `m20_ieee`, `m20_twin`, `m20_cascade` | `tb/exp/` |
 | `rtl/apb/` | `m20_apb` | `tb/apb/` |
@@ -95,7 +96,7 @@ The mainboard translates through the PROM and reads 0xFFFF where nothing is mapp
 
 The CPU waits at T3 until read data arrives. An SDRAM round trip (100–200 ns) is shorter than a T-state (250 ns), so this rarely stretches.
 
-Boot ROM: two 16 KB BRAM slots, ROM 2.x as `boot0.rom` (ioctl index 0) and ROM 1.x as `boot1.rom` (index 0x40), or the OSD-picked slot with Load Firmware (index 1); the picked slot boots, the other when it is empty. `scripts/make_boot_rom.sh` builds them from ROM dumps. Extension sockets: up to 48 KB (ioctl index 2), 0xFFFF where empty.
+Boot ROM: two 16 KB BRAM slots, ROM 2.x as `boot0.rom` (ioctl index 0) and ROM 1.x as `boot1.rom` (index 0x40), or picks on the OSD BIOS page (combined images or one-chip dumps); the slot picked by OSD Boot ROM boots, the other when it is empty. `scripts/make_boot_rom.sh` builds them from ROM dumps. Extension sockets: up to 48 KB (BIOS page), 0xFFFF where empty.
 
 ### 3.3 Video plane snoop
 
