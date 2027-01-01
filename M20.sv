@@ -53,46 +53,55 @@ assign USER_OUT  = 7'h7F;
 `include "build_id.v"
 localparam CONF_STR = {
 	"M20;UART9600:4800:2400:1200:300;",
+	"O[7:5],Configuration,B/W 128K cards,B/W 32K cards,B/W no cards,4 colours 32K,4 colours 128K,8 colours 32K,8 colours 128K;",
 	"-;",
 	"S0,IMG,Floppy 0;",
 	"S1,IMG,Floppy 1;",
 	"S2,IMG,Hard disk 0;",
 	"S3,IMG,Hard disk 1;",
 	"-;",
-	"D0O[1],Boot ROM,2.x,1.x;",
-	"H1O[3:2],Floppy drives,320K,640K,160K,Ask;",
-	"h1O[4],Self tests,Run,Skip;",
-	"O[7:5],Configuration,B/W 128K cards,B/W 32K cards,B/W no cards,4 colours 32K,4 colours 128K,8 colours 32K,8 colours 128K;",
-	"O[11:8],Keyboard,US,UK,Italian,German,French,Spanish,Portuguese,Swedish/Finnish,Danish,Norwegian,Swiss French,Swiss German;",
-	"-;",
-	"O[12],IEEE-488 card,Off,On;",
-	"O[13],Twin RS-232 card,Off,On;",
-	"O[15:14],Serial port,Mainboard,Twin card A,Twin card B;",
-	"O[16],APB 8086 card,Off,On;",
-	"O[17],Sound card,Off,On;",
-	"O[18],Speech card,Off,On;",
-	"O[19],Disk swap guard,On,Off;",
-	"-;",
-	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
-	"O[124:123],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
-	"-;",
-	"P1,BIOS;",
-	"R[0],Reset;",
+	"P1,System;",
+	"P2,Expansion cards;",
+	"P3,Audio & Video;",
+	"P4,BIOS;",
+	"HFR[0],Reset;",
+	"hFR[0],Apply and reset;",
 
-	"P1FC0,ROM,ROM 2.x image;",
-	"P1FC1,ROMBIN,ROM 1.x image;",
-	"P1FC2,ROMBIN,ROM 2.x H (U54);",
-	"P1FC3,ROMBIN,ROM 2.x L (U65);",
-	"P1FC4,ROMBIN,ROM 1.x H (U54);",
-	"P1FC5,ROMBIN,ROM 1.x L (U65);",
-	"P1FC6,ROMBIN,Extension ROM;",
-	"P1FC7,ROMBIN,APB ROM;",
-	"P1FC8,HEX,8086 microcode;",
-	"P1FC9,ROMBIN,SP0256-AL2 ROM;",
+	"D0P1O[1],Boot ROM,2.x,1.x;",
+	"H1P1O[3:2],Floppy drives,320K,640K,160K,Ask;",
+	"h1P1O[4],Self tests,Run,Skip;",
+	"P1O[11:8],Keyboard,US,UK,Italian,German,French,Spanish,Portuguese,Swedish/Finnish,Danish,Norwegian,Swiss French,Swiss German;",
+	"P1-;",
+	"P1O[19],Disk swap guard,On,Off;",
+
+	"P2O[12],IEEE-488 card,Off,On;",
+	"P2O[13],Twin RS-232 card,Off,On;",
+	"P2O[15:14],Serial port,Mainboard,Twin card A,Twin card B;",
+	"P2O[16],APB 8086 card,Off,On;",
+	"P2O[17],Sound card,Off,On;",
+	"P2O[18],Speech card,Off,On;",
+
+	"P3O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"P3O[124:123],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+
+	"P4FC0,ROM,ROM 2.x image;",
+	"P4FC1,ROMBIN,ROM 1.x image;",
+	"P4FC2,ROMBIN,ROM 2.x H (U54);",
+	"P4FC3,ROMBIN,ROM 2.x L (U65);",
+	"P4FC4,ROMBIN,ROM 1.x H (U54);",
+	"P4FC5,ROMBIN,ROM 1.x L (U65);",
+	"P4FC6,ROMBIN,Extension ROM;",
+	"P4FC7,ROMBIN,APB ROM;",
+	"P4FC8,HEX,8086 microcode;",
+	"P4FC9,ROMBIN,SP0256-AL2 ROM;",
 	"v,9;",
 	"I,Disk changed: Reset to continue,Boot ROM needs both H and L;",
 	"V,v",`BUILD_DATE
 };
+
+// Options read only at reset: Boot ROM, floppy drives, self tests,
+// configuration, keyboard, IEEE-488, twin RS-232, APB, sound and speech cards.
+localparam logic [127:0] RESET_MASK = 128'h73FFE;
 
 wire        forced_scandoubler;
 wire  [1:0] rom_loaded;
@@ -121,6 +130,7 @@ wire  [7:0] sd_buff_dout;
 wire  [7:0] sd_buff_din[4];
 wire        sd_buff_wr;
 wire        disk_halt;
+wire        osd_pending;
 
 hps_io #(.CONF_STR(CONF_STR), .VDNUM(4)) hps_io
 (
@@ -135,7 +145,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(4)) hps_io
 	.status(status),
 	.status_in(128'd0),
 	.status_set(1'b0),
-	.status_menumask({14'd0, rom_boot, ~&rom_loaded}),
+	.status_menumask({osd_pending, 13'd0, rom_boot, ~&rom_loaded}),
 
 	.ps2_key(ps2_key),
 
@@ -204,14 +214,18 @@ always @(posedge clk_sys)
 wire rst_n;
 c900_rst_sync u_rst (.clk(clk_sys), .arst(reset_req), .pll_locked(pll_locked), .rst_n(rst_n));
 
+m20_osd_apply #(.MASK(RESET_MASK)) u_osd_apply (.clk(clk_sys), .rst_n(rst_n), .status(status), .pending(osd_pending));
+
 // Jumpers are read at reset, as on the board.  OSD order -> configuration
 // code {BW^COL, 32^128, COL4^8} (port 0x21 D7..D5).
 reg [2:0] cfg_code = 3'd6;
 reg       cfg_za     = 1'b0;
 reg       cfg_spare1 = 1'b1;
 reg       cfg_ieee, cfg_twin, cfg_apb, cfg_sound, cfg_speech;
+reg [3:0] cfg_kbd = 4'd0;
 always @(posedge clk_sys) begin
 	if (!rst_n) begin
+		cfg_kbd  <= status[11:8];
 		cfg_ieee <= status[12];
 		cfg_twin <= status[13];
 		cfg_apb  <= status[16];
@@ -357,7 +371,7 @@ disk_stream #(.UMAX(99)) u_disk_stream (
 // Keyboard national code (P14-P17 jumpers, the SL number).
 reg [3:0] kbd_layout;
 always @(*) begin
-	case (status[11:8])
+	case (cfg_kbd)
 		4'd1:    kbd_layout = 4'd3;    // UK
 		4'd2:    kbd_layout = 4'd0;    // Italian
 		4'd3:    kbd_layout = 4'd1;    // German

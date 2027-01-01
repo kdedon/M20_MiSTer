@@ -41,5 +41,6 @@ set_global_assignment -name QIP_FILE rtl/apb/apb.qip
 # Machine top and shell
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/m20_core.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/host/m20_rom_load.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/host/m20_osd_apply.sv
 set_global_assignment -name SDC_FILE M20.sdc
 set_global_assignment -name SYSTEMVERILOG_FILE M20.sv
