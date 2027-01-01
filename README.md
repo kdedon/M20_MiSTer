@@ -124,24 +124,28 @@ Set the twin card On, reset (the cards are fitted at reset), boot the disk with 
 
 | Option | Meaning |
 |---|---|
+| Configuration | Memory and video cards: B/W, 4 or 8 colours, 32K, 128K or no cards. Default B/W 128K cards (512 KB); PCOS 2.x does not boot with no cards |
 | Floppy 0 / 1 | Mount an image |
 | Hard disk 0 / 1 | Mount an image; the card is fitted while one is mounted (ROM 2.x) |
+| **System** page | |
 | Boot ROM | 2.x or 1.x; offered when both are loaded. Default 2.x |
 | Floppy drives | ROM 2.x drive type (jumpers SPARE1/ZA): 320K, 640K, 160K, or ask. Default 320K |
 | Self tests | ROM 1.x (jumper ZA): run or skip. Default run; skipping also skips the keyboard check that tells PCOS 1.x its layout |
-| Configuration | Memory and video cards: B/W, 4 or 8 colours, 32K, 128K or no cards. Default B/W 128K cards (512 KB); PCOS 2.x does not boot with no cards |
 | Keyboard | Country of the PC keyboard: US, UK, Italian, German, French, Spanish, Portuguese, Swedish/Finnish, Danish, Norwegian, Swiss French or Swiss German |
-| Aspect ratio | Original, full screen, custom |
+| Disk swap guard | On (default) or Off; see below |
+| **Expansion cards** page | |
 | IEEE-488 card, Twin RS-232 card | Fit the card |
 | Serial port | RS-232 port on the MiSTer UART: mainboard, twin card A or B. The others see an idle line. |
 | APB 8086 card | Fit the card. ROM 2.x then asks "Select Alternate CPU (y/n)?" |
 | Sound card | Fit the AY-3-8910 card |
 | Speech card | Fit the SP0256-AL2 card |
-| Disk swap guard | On (default) or Off; see below |
-| BIOS | Optional ROMs; see [BIOS page](#bios-page) |
-| Reset | |
+| **Audio & Video** page | |
+| Aspect ratio | Original, full screen, custom |
+| Scale | Normal (default) or integer scaling |
+| **BIOS** page | Optional ROMs; see [BIOS page](#bios-page) |
+| Reset | Reads "Apply and reset" while a changed setting waits for a reset |
 
-Change the boot ROM, configuration, jumpers or cards, then reset. Options are kept in `config/M20_v9.CFG`; delete it to return to the defaults.
+Boot ROM, configuration, jumpers, keyboard and cards take effect at reset; until then the Reset row reads "Apply and reset". Setting an option back to its value at the last reset clears that. Options are kept in `config/M20_v9.CFG`; delete it to return to the defaults.
 
 Changing or ejecting a hard disk image after the machine has used it halts the machine until Reset, so nothing is written to the new image; writes from the last ~0.1 s before the change may be missing from the old one. OSD Disk swap guard Off allows swaps, as on real hardware.
 

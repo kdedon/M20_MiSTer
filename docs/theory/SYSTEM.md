@@ -34,7 +34,7 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | 3:2 | Floppy drives | ROM 2.x: `{cfg_spare1, cfg_za}` (port 0x21 D4:D3) = 2, 3, 1, 0 |
 | 4 | Self tests | ROM 1.x: `cfg_za` = 1 run, 0 skip; `cfg_spare1` = 1 |
 | 7:5 | Configuration | memory and video cards, latched into `cfg_code` |
-| 11:8 | Keyboard | `kbd_layout` national code: US 4, UK 3, Italian 0, German 1, French 2, Spanish 5, Portuguese 6, Swedish/Finnish 7, Danish 8, Norwegian 11, Swiss French 13, Swiss German 14 |
+| 11:8 | Keyboard | `cfg_kbd`, decoded to the `kbd_layout` national code: US 4, UK 3, Italian 0, German 1, French 2, Spanish 5, Portuguese 6, Swedish/Finnish 7, Danish 8, Norwegian 11, Swiss French 13, Swiss German 14 |
 | 12 | IEEE-488 card | `cfg_ieee` |
 | 13 | Twin RS-232 card | `cfg_twin` |
 | 15:14 | Serial port | `ser_sel`: UART on the mainboard, twin A or twin B (3, only from an old settings file, acts as 0) |
@@ -45,8 +45,10 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 | 122:121 | Aspect ratio | `VIDEO_ARX/ARY` |
 | 124:123 | Scale | `video_freak` `SCALE`: normal, V-integer, narrower or wider HV-integer |
 
-`S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); page `P1`
-(BIOS) holds the `FC0`-`FC9` ROM picks (section 4). `v,9` names
+`S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`) on the main
+page with Configuration and Reset. Pages: `P1` System, `P2` Expansion
+cards, `P3` Audio & Video, `P4` BIOS with the `FC0`-`FC9` ROM picks
+(section 4). `v,9` names
 the settings file `M20_v9.CFG`. Main reads only the first `I` line and
 takes `info` as a field index into it, so both messages share one line:
 `I,Disk changed: Reset to continue,Boot ROM needs both H and L;`.
@@ -57,15 +59,23 @@ download.
 
 `status_menumask` bit 0 (`~&rom_loaded`) disables Boot ROM unless both
 slots hold an image; bit 1 (`rom_boot`, the slot the next reset boots)
-shows Self tests for ROM 1.x and Floppy drives for ROM 2.x.
+shows Self tests for ROM 1.x and Floppy drives for ROM 2.x. Bit 15
+(`osd_pending`) swaps the Reset row (`HF`) for Apply and reset (`hF`),
+both on `R[0]`.
+
+`RESET_MASK` lists the status bits read only at reset (1-13, 16-18).
+`m20_osd_apply` takes `status & RESET_MASK` while `rst_n` is Low and
+raises `pending` while the live value differs, so setting an option back
+clears it.
 
 The card and jumper options are read at reset, as the board reads its
 jumpers: `cfg_code`, `cfg_za`, `cfg_spare1`, `cfg_ieee`, `cfg_twin`,
-`cfg_apb`, `cfg_sound` and `cfg_speech` are loaded from `status` only while `rst_n` is Low. The OSD
+`cfg_apb`, `cfg_sound`, `cfg_speech` and `cfg_kbd` are loaded from `status` only while `rst_n` is Low. The OSD
 order is mapped to the hardware configuration code `{BW^COL, 32^128,
 COL4^8}` by a `case`; the default (and undefined codes) is 6, B/W with
 128K cards. `cfg_za` and `cfg_spare1` come from Self tests when `rom_boot`
-is 1, else from Floppy drives. `ser_sel` and `kbd_layout` follow `status` live.
+is 1, else from Floppy drives. `kbd_layout` decodes `cfg_kbd`. `ser_sel`
+follows `status` live.
 
 ## 2. Clocks
 
@@ -338,6 +348,7 @@ reads throughout. No fit or Fmax numbers are recorded in the repository.
 | `tb/core/tb_core.sv` (`make tb-core`) | the whole `m20_core` with `sdram_lat`, `disk_stream` fed by an image-backed block server (`fb_io.cpp`), boot ROMs through the ioctl path (`+rom1`, `+pick`, `+romcheck` check the slot fetched at reset), a scripted PS/2 injector; ordered boot ROM milestones to the PCOS prompt, frames to PPM, optional hard disk, extension ROM, cards and APB (`+apb`) |
 | `tb/sdram/tb_sdram.sv` | `c900_sdram` with the vendored controller against timing-checking SDRAM models: every read acked exactly `READ_LAT` clocks after it is first seen, refresh placement |
 | `tb/load/tb_rom_load.sv` (`make tb-load`) | `hps_io`, `m20_rom_load`, the boot ROM sockets, `m20_apb` and `m20_spk_load` with synthetic images in Main's order (picks, then `boot0-3.rom`): boot files alone match a reference decode of the boot indexes cycle by cycle; a picked region drops its boot file writes and the rest loads; one-chip pairs interleave (2732 repeats above 8 KB, 2764 fills 16 KB); hex microcode; FC0 after start-up; a late `boot.rom` dropped, with and without `boot0.rom`; a lone H pick, then H 8 KB with L 4 KB, keep slot 0 bad until the matching L; a lone H pick raises the OSD message request after the load and after each reset, none with the good slot selected or after the matching L; every load inside one unbroken reset. Built with `MASK=0` the pick scenarios must fail |
+| `tb/osd/tb_osd_apply.sv` (`make tb-osd`) | `m20_osd_apply` with the `RESET_MASK` read from `M20.sv`: flipping each status bit raises `pending` only for reset-read bits, flipping it back clears it, a reset applies it; built again with bit 5 left out and with bit 19 put in, both must fail |
 | `tb/fdc`, `tb/hdc` | `disk_stream` under the controllers against a behavioural hps_io server, file contents compared after write-back ([FLOPPY.md](FLOPPY.md), [HARDDISK.md](HARDDISK.md)) |
 
 Apart from the firmware decode, `M20.sv` has no bench; it is exercised on hardware. On a MiSTer
