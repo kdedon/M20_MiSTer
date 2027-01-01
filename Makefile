@@ -39,7 +39,7 @@ lint-load:
 lint-osd:
 	$(VERILATOR) --lint-only -Wall --top-module m20_osd_apply $(ROOT)/rtl/host/m20_osd_apply.sv
 
-tb: tb-bus tb-video tb-periph tb-fdc tb-hdc tb-exp tb-load tb-osd
+tb: tb-bus tb-video tb-periph tb-fdc tb-stream tb-hdc tb-exp tb-load tb-osd
 
 tb-load:
 	$(MAKE) -C tb/load

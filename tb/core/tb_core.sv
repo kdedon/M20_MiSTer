@@ -23,6 +23,7 @@
 //   +romcheck (check the reset vector and the first 8 IF1 opcodes against
 //   the slot expected, then end)  +img=<file> +out=<dir> +maxclk=<n> +cfg=<n> +za=<n> +spare1=<n>
 //   +hd=<file> (hard disk 0 image)  +imgb=<file> (drive 1 image)
+//   +guard=hd0|hd1 +guardoff +guardexp=<0|1> (disk swap guard test, needs +hd)
 //   +ext=<file> (extension ROM, up to 48 KB)  +ieee +twin +sound (cards fitted; +sound logs PSG writes)
 //   +gpibdev=<addr> (an IEEE-488 device on the card's bus; +gpibmsg=<text> its reply, +gpiblate)
 //   +bootkey=<c> (key pressed when the ROM first reads the keyboard data port)
@@ -140,6 +141,7 @@ module tb_core;
   logic ce_pix, hsync, vsync, hblank, vblank, beep, led_fdd, ser_txd, ser_rts_n, ser_dtr_n;
   logic [7:0] vid_r, vid_g, vid_b;
   logic [9:0] snd_l, snd_r;
+  logic guard_on = 1'b1, disk_halt;
   logic gpib_atn, gpib_ifc, gpib_src, gpib_eoi, gpib_dac, gpib_lstn, gpib_dav, gpib_ein;
   logic [7:0] gpib_dout, gpib_din;
   m20_core dut (
@@ -160,7 +162,7 @@ module tb_core;
     .fd_buff_addr(d_buff_addr), .fd_buff_dout(d_buff_dout), .fd_buff_din(fd_din),
     .fd_buff_wr(d_buff_wr),
     .hd_mounted(d_mounted[3:2]), .hd_lba(hd_lba), .hd_rd(hd_rd), .hd_wr(hd_wr),
-    .hd_ack(d_ack[3:2]), .hd_buff_din(hd_din), .cfg_guard(1'b1), .disk_halt(),
+    .hd_ack(d_ack[3:2]), .hd_buff_din(hd_din), .cfg_guard(guard_on), .disk_halt(disk_halt),
     .ps2_key(ps2_key), .osd_active(1'b0), .kbd_layout(layout),
     .ser_rxd(ser_rxd), .ser_txd(ser_txd),
     .ser_rts_n(ser_rts_n), .ser_dtr_n(ser_dtr_n),
@@ -918,6 +920,92 @@ module tb_core;
     end
   endtask
 
+  // ---- disk swap guard ----
+  // +guard=hd0: once the ROM's first Read etc. marks hard disk 0 used, eject
+  // it.  +guard=hd1: the same moment, eject hard disk 1 (mounted, never
+  // used).  +guardoff: guard disabled.  A halt is expected for hd0 with the
+  // guard on (+guardexp=0/1 overrides, for negative runs).  Over GUARD_FR
+  // frames after the eject the halt case wants disk_halt and /BUSACK low
+  // throughout and no CPU /AS or IF1; the others want disk_halt and /BUSACK
+  // high and the CPU running.  A halt is then cleared by a machine reset,
+  // after which the ROM must restart and reach its first keyboard read.
+  localparam int GUARD_FR = 2;
+  string  guard_mode = "";
+  int     g_as = 0;
+  logic   g_pas = 1'b1;
+  always @(posedge clk) begin
+    if (g_pas && !as_n) g_as++;
+    g_pas = as_n;
+  end
+  initial begin : guard_test
+    int     drv, expect_halt, f0, as0, if10;
+    bit     hl, hl_any, ba, ba_any;
+    longint t0;
+    if (!$value$plusargs("guard=%s", guard_mode)) guard_mode = "";
+    if (guard_mode == "") disable guard_test;
+    if (guard_mode != "hd0" && guard_mode != "hd1") $fatal(1, "+guard=%s: hd0 or hd1", guard_mode);
+    drv = guard_mode == "hd1";
+    guard_on = !$test$plusargs("guardoff");
+    expect_halt = !drv && guard_on;
+    void'($value$plusargs("guardexp=%d", expect_halt));
+    $display("tb_core: guard test, eject hard disk %0d, guard %s, halt expected %0d",
+             drv, guard_on ? "on" : "off", expect_halt);
+    wait (rst_n && dut.u_hdc.used_q[0]);
+    $display("[%9.3f ms] guard: hard disk 0 used, IF1 <%02h>%04h", ms(), last_pc[22:16], last_pc[15:0]);
+    if (dut.u_hdc.used_q[1]) fail("guard: hard disk 1 used before the eject");
+    if (!dut.u_hdc.mnt_q[drv]) fail($sformatf("guard: hard disk %0d not mounted", drv));
+    if (disk_halt) fail("guard: halted before the eject");
+    @(posedge clk);
+    img_size <= 64'd0;
+    img_mounted[2 + drv] <= 1'b1;
+    repeat (8) @(posedge clk);
+    img_mounted[2 + drv] <= 1'b0;
+    t0 = clk_n;
+    // halt and /BUSACK (due within two machine cycles)
+    while (clk_n - t0 < 2000 && !(disk_halt && !dut.ext_busack_n)) @(posedge clk);
+    $display("[%9.3f ms] guard: eject + %0d clocks, disk_halt %0d /BUSACK %0d", ms(), clk_n - t0,
+             disk_halt, dut.ext_busack_n);
+    f0 = frames; as0 = g_as; if10 = n_if1; hl = 1; ba = 1; hl_any = 0; ba_any = 0;
+    while (frames - f0 < GUARD_FR) begin
+      @(posedge clk);
+      hl &= disk_halt;
+      ba &= !dut.ext_busack_n;
+      hl_any |= disk_halt;
+      ba_any |= !dut.ext_busack_n;
+      if (clk_n - t0 > 64'd48_000_000) begin
+        fail("guard: no frames");
+        break;
+      end
+    end
+    $display("[%9.3f ms] guard: %0d frames, %0d clocks: halt held %0d, /BUSACK held %0d, %0d /AS, %0d IF1",
+             ms(), frames - f0, clk_n - t0, hl, ba, g_as - as0, n_if1 - if10);
+    if (expect_halt) begin
+      if (!hl) fail("guard: disk_halt not held");
+      if (!ba) fail("guard: /BUSACK not held Low");
+      if (g_as != as0) fail("guard: CPU bus cycles while halted");
+      if (n_if1 != if10) fail("guard: instruction fetches while halted");
+      // OSD Reset: machine reset, image slots told again
+      rst_n <= 1'b0;
+      repeat (1000) @(posedge clk);
+      kbd_read_seen = 0;
+      if10 = n_if1;
+      rst_n <= 1'b1;
+      repeat (16) @(posedge clk);
+      if (disk_halt) fail("guard: reset left disk_halt set");
+      wait (kbd_read_seen || clk_n >= maxclk);
+      $display("[%9.3f ms] guard: after reset %0d IF1, keyboard read %0d", ms(), n_if1 - if10, kbd_read_seen);
+      if (!kbd_read_seen) fail("guard: the ROM did not restart");
+    end else begin
+      if (hl_any) fail("guard: halted");
+      if (ba_any) fail("guard: /BUSACK Low");
+      if (g_as == as0) fail("guard: no CPU bus cycles");
+      if (n_if1 == if10) fail("guard: no instruction fetches");
+    end
+    end_reason = "guard test";
+    stop_hit = 1;
+    done = 1;
+  end
+
   // ---- run ----
   initial begin
     int fd, n, code;
@@ -1038,6 +1126,12 @@ module tb_core;
       img_mounted[2] <= 1'b1;
       repeat (8) @(posedge clk);
       img_mounted[2] <= 1'b0;
+      if (guard_mode == "hd1") begin
+        repeat (8) @(posedge clk);
+        img_mounted[3] <= 1'b1;
+        repeat (8) @(posedge clk);
+        img_mounted[3] <= 1'b0;
+      end
     end
     // ioctl downloads while the machine is held in reset
     if (rom_n > 0) begin
@@ -1130,6 +1224,7 @@ module tb_core;
              n_lba, n_lba_wr, hps_reads, hps_writes, n_rd, n_wr);
     if (!left_rom && !stop_hit) fail("the boot ROM never started the loaded program");
     if (stoppc >= 0 && !stop_hit) fail("+stoppc address never reached");
+    if (guard_mode != "" && end_reason != "guard test") fail("guard test not finished");
     if (errors == 0) $display("PASS");
     else $display("FAIL: %0d errors", errors);
     $finish;

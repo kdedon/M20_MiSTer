@@ -11,6 +11,9 @@
 #   make IMG_SRC=...     another 286,720-byte PCOS image with track 0
 #                        (ROM 2.x needs PCOS 2.x: PCOS 1.x calls ROM 1.0 routines)
 #   make BOOT_ROM=f.bin ROM=x   a boot.rom file (8 or 16 KB) instead of a dump build
+#   make ROM=2.0f ZA=0 KEYS= IMG_SRC=.../pcos20f.img RUNARGS='+hd=<9,123,840 zero bytes> +guard=hd0'
+#                        disk swap guard: eject at the ROM's first hard disk Read (5.3 s
+#                        machine time, about 30 min); +guard=hd1, +guardoff: no halt
 #   make CARDS=1         IEEE-488 and twin RS-232 cards fitted
 #   make CFG=6 ROM=2.0f ZA=0 OBJ=obj_20f IMG_SRC=<PCOS 4.1a disk with ieee.sav> \
 #        RUNARGS='+ieee +ieeelog +layout=4 +gpibdev=5 +gpiblate +keysfile=f'
