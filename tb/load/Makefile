@@ -1,6 +1,6 @@
 # Firmware download bench: hps_io, m20_rom_load, the boot ROM sockets, the
 # APB card and the speech ROM loader.
-#   make            scenarios 1-6, then the negative control
+#   make            scenarios 1-10, then the negative control
 #   make negative   mask disabled: the scenarios with picks must fail
 #   make clean
 
@@ -15,7 +15,7 @@ VFLAGS := --binary --timing --timescale 1ns/1ps -j 2 --top-module tb_rom_load \
           --x-initial unique --x-assign unique -Wno-fatal -Wno-lint -Wno-style \
           $(ROOT)/lint/vendor.vlt $(ROOT)/lint/apb.vlt -y $(ROOT)/sys -Wno-PROCASSWIRE -Wno-BLKANDNBLK
 RUNFL  := +verilator+rand+reset+2 +verilator+seed+3
-SCENS  := 1 2 3 4 5 6
+SCENS  := 1 2 3 4 5 6 7 8 9 10
 
 .PHONY: all run negative clean
 all: run negative

@@ -56,7 +56,7 @@ PCOS 1.x needs ROM 1.x, PCOS 2.x and later ROM 2.x. OSD **Boot ROM** picks one w
 | 8086 microcode | z8086 `ucode.hex` |
 | SP0256-AL2 ROM | as `boot3.rom` |
 
-A pick is remembered and loaded at each core start; it replaces its ROM, ignoring the matching part of `boot0-3.rom`, and resets the machine. Clear a pick in the file browser; the default returns when the core is next loaded. Main loads remembered picks in menu order, so one-chip picks override a combined-image pick of the same ROM at core start: clear the ones not wanted. A one-chip pick without a partner of the same size holds the machine in reset while that ROM boots.
+A pick is remembered and loaded at each core start; it replaces its ROM, ignoring the matching part of `boot0-3.rom`, and resets the machine. Clear a pick in the file browser; the default returns when the core is next loaded. Main loads remembered picks in menu order, so one-chip picks override a combined-image pick of the same ROM at core start: clear the ones not wanted. A one-chip pick without its partner chip holds the machine in reset while that ROM boots. The OSD then says so after each reset.
 
 ROMs are not included.
 

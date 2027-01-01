@@ -47,9 +47,13 @@ its own beyond that wiring, the OSD key gate and a few constant inputs.
 
 `S0`-`S3` are the floppy and hard disk mounts (`VDNUM = 4`); page `P1`
 (BIOS) holds the `FC0`-`FC9` ROM picks (section 4). `v,9` names
-the settings file `M20_v9.CFG`. `I,Disk changed: Reset to continue;`
-is info message 1: `info_req = disk_halt & ~OSD_STATUS`, raised again each
-time the OSD closes while the machine is halted.
+the settings file `M20_v9.CFG`. Main reads only the first `I` line and
+takes `info` as a field index into it, so both messages share one line:
+`I,Disk changed: Reset to continue,Boot ROM needs both H and L;`.
+Message 1 is raised by `disk_halt & ~OSD_STATUS`, again each time the OSD
+closes while the machine is halted. Message 2 is `bad_info`, raised while
+the boot slot is bad and released by each reset press, OSD opening and
+download.
 
 `status_menumask` bit 0 (`~&rom_loaded`) disables Boot ROM unless both
 slots hold an image; bit 1 (`rom_boot`, the slot the next reset boots)
@@ -127,14 +131,17 @@ slot 1, APB ROM, microcode, speech ROM) sets a flag that power-up clears
 and nothing else; while it is set, boot file writes to that region are
 dropped and the rest of the file loads. Index 0x00 is a boot file only
 while `hps_rst` (Main's start-up phase) is High; later it is an FC0 pick.
+Main then sends the legacy `boot.rom`, also at 0x00: a start-up 0x00
+download after another boot index download is dropped. A `boot.rom` with no
+`boot0-3.rom` loads as `boot0.rom`.
 Main's menu takes `F` slot digits 0-9 only, so the page holds ten entries.
 
 Clearing a pick in the file browser takes effect at the next core load:
 nothing clears the flag before. Picks load in `CONF_STR` order, so one-chip
 picks (FC2-FC5) overwrite a combined-image pick (FC0, FC1) of the same slot
 at core start. Per slot, `m20_rom_load` records which lanes a pick wrote
-and whether each chip is above 4 KB (a combined image writes both). A slot
-with one lane picked, or two of different sizes, sets `bad[slot]`;
+(a combined image writes both). A slot with one lane picked sets
+`bad[slot]` (H and L may differ in size);
 `reset_req` holds the machine while the boot slot is bad. The flag still
 masks the slot, so picking the missing chip completes the pair.
 
@@ -330,7 +337,7 @@ reads throughout. No fit or Fmax numbers are recorded in the repository.
 |---|---|
 | `tb/core/tb_core.sv` (`make tb-core`) | the whole `m20_core` with `sdram_lat`, `disk_stream` fed by an image-backed block server (`fb_io.cpp`), boot ROMs through the ioctl path (`+rom1`, `+pick`, `+romcheck` check the slot fetched at reset), a scripted PS/2 injector; ordered boot ROM milestones to the PCOS prompt, frames to PPM, optional hard disk, extension ROM, cards and APB (`+apb`) |
 | `tb/sdram/tb_sdram.sv` | `c900_sdram` with the vendored controller against timing-checking SDRAM models: every read acked exactly `READ_LAT` clocks after it is first seen, refresh placement |
-| `tb/load/tb_rom_load.sv` (`make tb-load`) | `hps_io`, `m20_rom_load`, the boot ROM sockets, `m20_apb` and `m20_spk_load` with synthetic images in Main's order (picks, then `boot0-3.rom`): boot files alone match a reference decode of the boot indexes cycle by cycle; a picked region drops its boot file writes and the rest loads; one-chip pairs interleave (2732 repeats above 8 KB, 2764 fills 16 KB); hex microcode; FC0 after start-up; a lone H pick, then H 8 KB with L 4 KB, keep slot 0 bad until the matching L; every load inside one unbroken reset. Built with `MASK=0` the pick scenarios must fail |
+| `tb/load/tb_rom_load.sv` (`make tb-load`) | `hps_io`, `m20_rom_load`, the boot ROM sockets, `m20_apb` and `m20_spk_load` with synthetic images in Main's order (picks, then `boot0-3.rom`): boot files alone match a reference decode of the boot indexes cycle by cycle; a picked region drops its boot file writes and the rest loads; one-chip pairs interleave (2732 repeats above 8 KB, 2764 fills 16 KB); hex microcode; FC0 after start-up; a late `boot.rom` dropped, with and without `boot0.rom`; a lone H pick, then H 8 KB with L 4 KB, keep slot 0 bad until the matching L; a lone H pick raises the OSD message request after the load and after each reset, none with the good slot selected or after the matching L; every load inside one unbroken reset. Built with `MASK=0` the pick scenarios must fail |
 | `tb/fdc`, `tb/hdc` | `disk_stream` under the controllers against a behavioural hps_io server, file contents compared after write-back ([FLOPPY.md](FLOPPY.md), [HARDDISK.md](HARDDISK.md)) |
 
 Apart from the firmware decode, `M20.sv` has no bench; it is exercised on hardware. On a MiSTer

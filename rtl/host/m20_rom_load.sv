@@ -16,12 +16,17 @@
 //
 // An FC pick index is (extension << 6) | n.  A one-chip dump of 4 KB (2732)
 // or 8 KB (2764) fills its byte lane of the slot.  A slot picked as one
-// chip, or as two chips of different sizes, is bad until the pair matches.
+// chip is bad until the other chip is picked.
 //
 // Main loads remembered picks before the boot files.  A region written by a
 // pick ignores boot file writes until the core is loaded again; the rest of
 // that boot file loads.  Index 0x00 is a boot file only in the start-up
 // phase: later it is an FC0 pick.
+//
+// Main sends the legacy boot.rom last, also at 0x00.  A start-up 0x00
+// download after another boot index download is dropped.  A boot.rom with
+// no boot0-3.rom can't be told from boot0.rom and loads into the ROM 2.x
+// slot.
 `default_nettype none
 module m20_rom_load #(
   parameter bit MASK = 1'b1           // 0: boot files overwrite picks
@@ -35,6 +40,9 @@ module m20_rom_load #(
   input  logic [7:0]  ioctl_dout,
   output logic        busy,           // hold the machine in reset
   output logic [1:0]  bad,            // boot slot with an unmatched chip pick
+  input  logic        boot_sel,       // slot the next reset selects
+  input  logic        quiet,          // reset pressed or OSD open
+  output logic        bad_info,       // OSD message request, rises after each reset
   // boot and extension sockets
   output logic        rom_wr,
   output logic [15:0] rom_addr,
@@ -63,17 +71,23 @@ module m20_rom_load #(
   logic       pk_apb  = 1'b0, pk_uc = 1'b0, pk_spk = 1'b0;
 
   // ---- boot and extension sockets --------------------------------------------
-  logic whole, split, lane, slot, ext, slot_dl, slot_drop;
+  logic whole, split, lane, slot, ext, slot_dl, slot_drop, legacy;
   assign whole   = b0 || b1 || fc == 6'd1;
   assign split   = fc >= 6'd2 && fc <= 6'd5;
   assign lane    = fc == 6'd3 || fc == 6'd5;
   assign ext     = fc == 6'd6;
   assign slot    = split ? fc >= 6'd4 : !b0;
   assign slot_dl = whole || split || ext;
-  assign slot_drop = MASK && boot && pk_slot[slot];
+  assign slot_drop = (MASK && boot && pk_slot[slot]) || legacy;
 
   logic dl_q = 1'b0;
   always_ff @(posedge clk) dl_q <= ioctl_download;
+
+  // A boot index download has ended.  Power-up value 0; never cleared.
+  logic boot_seen = 1'b0;
+  always_ff @(posedge clk)
+    if (dl_q && !ioctl_download && boot) boot_seen <= 1'b1;
+  assign legacy = boot && b0 && boot_seen;
 
   logic slot_ok;
   always_comb begin
@@ -92,26 +106,20 @@ module m20_rom_load #(
   always_ff @(posedge clk)
     if (rom_wr && !boot && !ext) pk_slot[slot] <= 1'b1;
 
-  // Per slot and lane: written by a pick, chip above 4 KB.  A combined
-  // image counts as both lanes.
-  logic [1:0] pk_h = 2'b00, pk_l = 2'b00, big_h = 2'b00, big_l = 2'b00;
-  logic       pk_go, pk_lh, pk_ll, pk_big;
-  assign pk_go  = !boot && !ext;
-  assign pk_lh  = !split || !lane;
-  assign pk_ll  = !split || lane;
-  assign pk_big = split ? ioctl_addr[12] : ioctl_addr[13];
-  always_ff @(posedge clk) begin
-    if (rom_start && pk_go) begin
-      if (pk_lh) big_h[slot] <= 1'b0;
-      if (pk_ll) big_l[slot] <= 1'b0;
-    end else if (rom_wr && pk_go) begin
+  // Per slot and lane: written by a pick.  A combined image counts as both
+  // lanes.
+  logic [1:0] pk_h = 2'b00, pk_l = 2'b00;
+  logic       pk_go, pk_lh, pk_ll;
+  assign pk_go = !boot && !ext;
+  assign pk_lh = !split || !lane;
+  assign pk_ll = !split || lane;
+  always_ff @(posedge clk)
+    if (rom_wr && pk_go) begin
       if (pk_lh) pk_h[slot] <= 1'b1;
       if (pk_ll) pk_l[slot] <= 1'b1;
-      if (pk_lh && pk_big) big_h[slot] <= 1'b1;
-      if (pk_ll && pk_big) big_l[slot] <= 1'b1;
     end
-  end
-  assign bad = (pk_h ^ pk_l) | (pk_h & (big_h ^ big_l));
+  assign bad = pk_h ^ pk_l;
+  assign bad_info = bad[boot_sel] && !quiet && !busy;
 
   // ---- APB image ---------------------------------------------------------------
   logic apb_dl, apb_wr;
