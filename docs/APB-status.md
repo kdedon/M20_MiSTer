@@ -14,7 +14,7 @@
 
 - Quartus not run (user asked to be asked first): no ALM/RAM/timing numbers. Expect +~1.5k ALMs, +~17 M10K (ROM 14, microcode 2, FDC track buffer doubled to 8 KB).
 - SORT.EXE (DOS 2.0) stops at a ^Z-terminated input: it scans for ^Z from offset 100h instead of the text start, so the length comes out 100h short (`sort < guess.bas` printed 3.5 of 12 lines). Same on any 8086; files without ^Z sort fully.
-- Not tested: hardware, colour/expansion configs with DOS, CP/M-86, writes to PC disks from DOS, VI from the 8259 cascade (twin RS-232 slave), the APB with the hard disk card mounted.
+- Not tested: hardware, color/expansion configs with DOS, CP/M-86, writes to PC disks from DOS, VI from the 8259 cascade (twin RS-232 slave), the APB with the hard disk card mounted.
 
 ## Next steps
 

@@ -305,7 +305,7 @@ class Svg:
 
 
 def draw_key(svg, k, u, ox, oy, fill, corner='', lines=(), sub='', low_corner=False):
-    """One key cap.  lines: [(text, colour)] stacked in the middle;
+    """One key cap.  lines: [(text, color)] stacked in the middle;
     corner: small grey label top left (bottom right with low_corner);
     sub: small blue line at the bottom."""
     g = GAP / 2
@@ -655,7 +655,7 @@ def pictures(r, layouts):
 
 
 def shrink(png):
-    """Flat colours survive a 32-colour palette at a quarter of the size."""
+    """Flat colors survive a 32-color palette at a quarter of the size."""
     try:
         from PIL import Image
     except ImportError:

@@ -6,7 +6,7 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 
 - Z8001 CPU at 4 MHz with the mapping PROM, segment traps and CRT wait states.
 - Up to 512 KB RAM in every PCOS memory configuration.
-- 512×256 bitmap video: black and white, 4 or 8 colours.
+- 512×256 bitmap video: black and white, 4 or 8 colors.
 - Two floppy drives (FD1797), streamed from SD.
 - Optional hard disk card (WD1000-compatible) with two drives, present while an image is mounted.
 - M20 keyboard from PS/2, with buzzer.
@@ -21,9 +21,10 @@ The Olivetti L1 M20 (1982): a Zilog Z8001 personal computer running PCOS.
 ## Screenshots
 
 <table>
-<tr><td><img src="docs/img/screens/startrek.png" width="400"><br>Star Trek</td><td><img src="docs/img/screens/olitest_menu.png" width="400"><br>Olitest diagnostics menu</td></tr>
-<tr><td><img src="docs/img/screens/pcos41a.png" width="400"><br>PCOS 4.1a, 512 KB</td><td><img src="docs/img/screens/pcos20h_vl.png" width="400"><br>PCOS 2.0h directory listing</td></tr>
-<tr><td><img src="docs/img/screens/apb_msdos_basic.png" width="400"><br>MS-DOS 2.0 and BASIC-86 on the APB 8086 card</td><td><img src="docs/img/screens/olitest_passed.png" width="400"><br>Olitest motherboard test passed</td></tr>
+<tr><td><img src="docs/img/screens/boot_rom20f.png" width="400"><br>Boot ROM 2.0f, waiting for a system disk</td><td><img src="docs/img/screens/pcos41a.png" width="400"><br>PCOS 4.1a, 512 KB</td></tr>
+<tr><td><img src="docs/img/screens/pcos20h_vl.png" width="400"><br>PCOS 2.0h directory listing</td><td><img src="docs/img/screens/color_basic.png" width="400"><br>BASIC graphics in 8 colors</td></tr>
+<tr><td><img src="docs/img/screens/startrek.png" width="400"><br>Star Trek</td><td><img src="docs/img/screens/apb_msdos.png" width="400"><br>MS-DOS 2.0 on the APB 8086 card</td></tr>
+<tr><td><img src="docs/img/screens/olitest_menu.png" width="400"><br>Olitest diagnostics menu</td><td><img src="docs/img/screens/olitest_motherboard.png" width="400"><br>Olitest motherboard test</td></tr>
 </table>
 
 ## Installation
@@ -124,7 +125,7 @@ Set the twin card On, reset (the cards are fitted at reset), boot the disk with 
 
 | Option | Meaning |
 |---|---|
-| Configuration | Memory and video cards: B/W, 4 or 8 colours, 32K, 128K or no cards. Default B/W 128K cards (512 KB); PCOS 2.x does not boot with no cards |
+| Configuration | Memory and video cards: B/W, 4 or 8 colors, 32K, 128K or no cards. Default B/W 128K cards (512 KB); PCOS 2.x does not boot with no cards |
 | Floppy 0 / 1 | Mount an image |
 | Hard disk 0 / 1 | Mount an image; the card is fitted while one is mounted (ROM 2.x) |
 | **System** page | |
@@ -191,7 +192,7 @@ HEX 0 43 OUT C8 45 OUT 7 43 OUT FE 45 OUT 8 43 OUT 8 45 OUT
 Tested on a DE10-Nano:
 
 - ROM 1.0 and 2.0f; PCOS 1.02, 1.3d, 2.0f, 2.0h, 3.0e and 4.1a; BASIC; CP/M-8000 1.1.
-- Black and white, 4 and 8 colours; 128 KB to 512 KB.
+- Black and white, 4 and 8 colors; 128 KB to 512 KB.
 - Floppy writes persist; the hard disk formats (`vformat 10:`, `hdisk`) under PCOS 4.1a.
 - APB card: MS-DOS 2.0 boots, formats and copies floppies, runs with a hard disk mounted; Tab+Esc returns to the Z8001.
 - RS-232 both ways in OLITERM (4800 8N2); TWINTEST at 9600 on the mainboard port and twin card ports A and B.
@@ -201,7 +202,7 @@ Tested on a DE10-Nano:
 
 Known issues:
 
-- The bell from software (`PRINT CHR$(7)`) is silent on hardware, though the power-on beep sounds and simulation rings it.
+- The software bell (BEL, Ctrl-G) can sound short or be missed on MiSTer; the power-on beep is fine.
 - Under ROM 2.x, CP/M-8000 shows a stray pixel row, as in MAME.
 
 How the core works: [docs/theory](docs/theory/README.md).
@@ -217,8 +218,8 @@ The APB 1086 (G0246) 8086 board is being built from a best-guess reconstruction 
    Secured parts can still be read functionally (exhaustive sweep for the 16L8, a state-exploring reader for the 16R6). Salvatore Paxia reproduced this board and programmed these PALs; his JED files or equations would answer everything.
 2. **Photos** of an original board, both sides, showing chip markings and the silkscreen at jumpers G11/G12.
 3. **Continuity checks:** the inputs of the 74LS133 port decoder and the A1/A2 gating for 0x3FFA/0x3FFC; what drives bus ST1, R/W, B/W, N/S and A0; what drives 8284 pin 3 (/AEN1) and PL42 pin 12.
-4. **G11/G12 jumper settings** used with 128 KB, 32K-card, 128K-card and colour machines.
-5. **A memory dump** from MS-DOS `DEBUG` on a colour or 512 KB M20 with the APB (`D 7000:C000`, `D E000:4000`), plus the power-on "Memory Test" line.
+4. **G11/G12 jumper settings** used with 128 KB, 32K-card, 128K-card and color machines.
+5. **A memory dump** from MS-DOS `DEBUG` on a color or 512 KB M20 with the APB (`D 7000:C000`, `D E000:4000`), plus the power-on "Memory Test" line.
 
 Please open an issue.
 

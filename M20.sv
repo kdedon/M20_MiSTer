@@ -53,7 +53,7 @@ assign USER_OUT  = 7'h7F;
 `include "build_id.v"
 localparam CONF_STR = {
 	"M20;UART9600:4800:2400:1200:300;",
-	"O[7:5],Configuration,B/W 128K cards,B/W 32K cards,B/W no cards,4 colours 32K,4 colours 128K,8 colours 32K,8 colours 128K;",
+	"O[7:5],Configuration,B/W 128K cards,B/W 32K cards,B/W no cards,4 colors 32K,4 colors 128K,8 colors 32K,8 colors 128K;",
 	"-;",
 	"S0,IMG,Floppy 0;",
 	"S1,IMG,Floppy 1;",
@@ -235,10 +235,10 @@ always @(posedge clk_sys) begin
 			3'd0: cfg_code <= 3'd6;   // 128K cards, B/W
 			3'd1: cfg_code <= 3'd7;   // 32K cards, B/W
 			3'd2: cfg_code <= 3'd5;   // no cards, B/W
-			3'd3: cfg_code <= 3'd3;   // 32K cards, 4 colours
-			3'd4: cfg_code <= 3'd1;   // 128K cards, 4 colours
-			3'd5: cfg_code <= 3'd2;   // 32K cards, 8 colours
-			3'd6: cfg_code <= 3'd0;   // 128K cards, 8 colours
+			3'd3: cfg_code <= 3'd3;   // 32K cards, 4 colors
+			3'd4: cfg_code <= 3'd1;   // 128K cards, 4 colors
+			3'd5: cfg_code <= 3'd2;   // 32K cards, 8 colors
+			3'd6: cfg_code <= 3'd0;   // 128K cards, 8 colors
 			default: cfg_code <= 3'd6;
 		endcase
 		// {SPARE1, ZA} = port 0x21 D4:D3.  ROM 1.x reads ZA as the self-test
