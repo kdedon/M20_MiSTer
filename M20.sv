@@ -90,13 +90,14 @@ localparam CONF_STR = {
 	"P1FC8,HEX,8086 microcode;",
 	"P1FC9,ROMBIN,SP0256-AL2 ROM;",
 	"v,9;",
-	"I,Disk changed: Reset to continue;",
+	"I,Disk changed: Reset to continue,Boot ROM needs both H and L;",
 	"V,v",`BUILD_DATE
 };
 
 wire        forced_scandoubler;
 wire  [1:0] rom_loaded;
 wire        rom_boot;
+wire        rom_info;
 wire  [1:0] buttons;
 wire [127:0] status;
 wire [10:0] ps2_key;
@@ -158,8 +159,8 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(4)) hps_io
 	.sd_buff_din('{sd_buff_din[0], sd_buff_din[1], sd_buff_din[2], sd_buff_din[3]}),
 	.sd_buff_wr(sd_buff_wr),
 	// Main drops the message while the OSD is open: raised again at each close
-	.info_req(disk_halt & ~osd_open),
-	.info(8'd1)
+	.info_req((disk_halt & ~osd_open) | rom_info),
+	.info(rom_info ? 8'd2 : 8'd1)
 );
 
 ///////////////////////   CLOCKS   ///////////////////////////////
@@ -249,6 +250,7 @@ m20_rom_load u_rom_load (
 	.clk(clk_sys), .boot_phase(hps_rst),
 	.ioctl_download(ioctl_download), .ioctl_wr(ioctl_wr), .ioctl_index(ioctl_index),
 	.ioctl_addr(ioctl_addr), .ioctl_dout(ioctl_dout), .busy(ld_busy), .bad(rom_bad),
+	.boot_sel(rom_boot), .quiet(reset_in | hps_rst | status[0] | buttons[1] | osd_open), .bad_info(rom_info),
 	.rom_wr(rom_wr), .rom_addr(rom_addr), .rom_data(rom_data), .rom_ext(rom_ext),
 	.rom_slot(rom_slot), .rom_start(rom_start),
 	.apb_we(apb_ld_we), .apb_addr(apb_ld_addr), .apb_data(apb_ld_data), .spk_sel(spk_sel)

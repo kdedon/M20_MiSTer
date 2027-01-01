@@ -9,9 +9,17 @@
 //            FC0 pick and the extension ROM after the start-up phase
 //   +scen=4  APB ROM, microcode (hex text) and SP0256 picks
 //   +scen=5  APB ROM pick only: boot2's microcode still loads
-//   +scen=6  ROM 2.x H pick alone, then L of the wrong size, then the
-//            right L: the slot is bad, and the machine held, until the
-//            pair matches
+//   +scen=6  ROM 2.x 2764 H pick alone, then a 2732 L: the slot is bad
+//            until L arrives, whatever its size
+//   +scen=7  boot0-3, then a legacy boot.rom at 0x00: dropped; an FC0
+//            pick after start-up still loads
+//   +scen=8  boot1-3 without boot0, then boot.rom: slot 0 stays empty
+//   +scen=9  lone H pick: an OSD message request after each reset while
+//            the boot slot is bad, none with a good boot slot
+//   +scen=10 a remembered 2732 H pick, the board's boot files (boot1-3,
+//            legacy boot.rom at index 0), then H and L picked again with
+//            extension index 1: boot.rom stays off slot 0, which is bad
+//            until L arrives
 // MASK=0 builds the loader without the region mask (negative control).
 `timescale 1ns/1ps
 `default_nettype none
@@ -48,15 +56,15 @@ module tb_rom_load;
   );
 
   // ---- DUT ----
-  logic        boot_phase = 1'b1;
+  logic        boot_phase = 1'b1, quiet = 1'b1;
   wire  [1:0]  bad;
-  wire         busy, rom_wr, rom_ext, rom_slot, rom_start, apb_we, spk_sel;
+  wire         bad_info, busy, rom_wr, rom_ext, rom_slot, rom_start, apb_we, spk_sel;
   wire  [15:0] rom_addr;
   wire  [7:0]  rom_data, apb_data;
   wire  [14:0] apb_addr;
   m20_rom_load #(.MASK(MASK)) u_load (
     .clk, .boot_phase, .ioctl_download, .ioctl_wr, .ioctl_index, .ioctl_addr, .ioctl_dout,
-    .busy, .bad, .rom_wr, .rom_addr, .rom_data, .rom_ext, .rom_slot, .rom_start,
+    .busy, .bad, .boot_sel(rom_boot), .quiet, .bad_info, .rom_wr, .rom_addr, .rom_data, .rom_ext, .rom_slot, .rom_start,
     .apb_we, .apb_addr, .apb_data, .spk_sel
   );
 
@@ -96,9 +104,12 @@ module tb_rom_load;
   logic [7:0]  spk_mem [0:2047];
   logic [20:0] uc_mem [0:511];
   int n_rom = 0, n_apb = 0, n_spk = 0, n_uc = 0, n_free = 0, n_busy = 0;
-  logic busy_q = 1'b0;
+  logic busy_q = 1'b0, info_q = 1'b0;
+  int n_info = 0;
   always @(posedge clk) begin
     busy_q <= busy;
+    info_q <= bad_info;
+    if (bad_info && !info_q) n_info++;
     if (busy && !busy_q) n_busy++;
     if (spk_we) begin spk_mem[spk_addr] <= spk_data; n_spk++; end
     if (u_apb.uc_we) begin uc_mem[u_apb.ld_addr[10:2]] <= {u_apb.ld_data[4:0], u_apb.uc_lo_q}; n_uc++; end
@@ -132,6 +143,14 @@ module tb_rom_load;
         (o_apb && (apb_addr !== ioctl_addr[14:0] || apb_data !== ioctl_dout)))
       n_diff++;
   end
+
+  // A reset press.
+  task automatic press();
+    quiet <= 1'b1; rom_rst_n <= 1'b0;
+    repeat (8) @(posedge clk);
+    quiet <= 1'b0; rom_rst_n <= 1'b1;
+    repeat (8) @(posedge clk);
+  endtask
 
   // ---- Main_MiSTer file transfer ----
   task automatic word(input logic [15:0] w);
@@ -384,11 +403,93 @@ module tb_rom_load;
         @(posedge clk);
         check("H alone: boot slot", rom_boot, 0);
         download(16'h0003, l4);
-        check("H 8 KB, L 4 KB: slot 0 bad", bad, 2'b01);
-        download(16'h0003, l8);
-        check("matching pair: no slot bad", bad, 2'b00);
-        check_split("ROM 2.x 2764 pair", 0, h8, l8);
+        check("H 8 KB, L 4 KB: no slot bad", bad, 2'b00);
+        begin
+          int bad_h = 0, bad_l = 0;
+          for (int k = 0; k < 8192; k++) if (u_rom.rom_h[k] !== h8[k]) bad_h++;
+          for (int k = 0; k < 4096; k++) if (u_rom.rom_l[k] !== l4[k]) bad_l++;
+          check("H 8 KB: bytes differing", bad_h, 0);
+          check("L 4 KB: bytes differing", bad_l, 0);
+        end
+        cpu_read(0, 100, q0);
+        check("mixed pair word 100", q0, {h8[100], l4[100]});
         check_whole("boot1 with a slot 0 pick", 1, b1_img);
+      end
+      7: begin
+        download(16'h0000, b0_img);
+        download(16'h0040, b1_img);
+        download(16'h0080, b2_img);
+        download(16'h00C0, b3_img);
+        r0 = n_rom;
+        download(16'h0000, p_img);
+        boot_phase <= 1'b0;
+        repeat (4) @(posedge clk);
+        check("boot.rom writes after boot0-3", n_rom - r0, 0);
+        check_whole("boot0 kept over boot.rom", 0, b0_img);
+        check_whole("boot1 with boot.rom", 1, b1_img);
+        check("no slot bad", bad, 2'b00);
+        download(16'h0000, f_img);
+        check_whole("FC0 pick after start-up", 0, f_img);
+      end
+      8: begin
+        download(16'h0040, b1_img);
+        download(16'h0080, b2_img);
+        download(16'h00C0, b3_img);
+        r0 = n_rom;
+        download(16'h0000, p_img);
+        boot_phase <= 1'b0;
+        repeat (4) @(posedge clk);
+        check("boot.rom writes without boot0", n_rom - r0, 0);
+        check("slots loaded", rom_loaded, 2'b10);
+        check_whole("boot1 with boot.rom", 1, b1_img);
+        check("no slot bad", bad, 2'b00);
+      end
+      9: begin
+        download(16'h0002, h8);
+        boot_files();
+        check("message requests during the load", n_info, 0);
+        quiet <= 1'b0;
+        repeat (4) @(posedge clk);
+        check("bad slot: request after the load", n_info, 1);
+        press();
+        check("bad slot: request after a reset", n_info, 2);
+        quiet <= 1'b1;
+        rom_pick <= 1'b1;
+        repeat (4) @(posedge clk);
+        check("boot slot", rom_boot, 1);
+        quiet <= 1'b0;
+        press();
+        check("good boot slot: no request", n_info, 2);
+        quiet <= 1'b1;
+        rom_pick <= 1'b0;
+        repeat (4) @(posedge clk);
+        download(16'h0003, l8);
+        quiet <= 1'b0;
+        press();
+        check("matching pair: no request", n_info, 2);
+      end
+      10: begin
+        download(16'h0042, h4);
+        download(16'h0040, b1_img);
+        download(16'h0080, b2_img);
+        download(16'h00C0, b3_img);
+        download(16'h0000, e_img);
+        boot_phase <= 1'b0;
+        repeat (4) @(posedge clk);
+        begin
+          int bad_h = 0;
+          for (int k = 0; k < 4096; k++) if (u_rom.rom_h[k] !== h4[k]) bad_h++;
+          check("remembered H over boot.rom: H bytes differing", bad_h, 0);
+        end
+        check("remembered H alone: slot 0 bad", bad, 2'b01);
+        download(16'h0042, h4);
+        check("H picked again: slot 0 bad", bad, 2'b01);
+        download(16'h0043, l4);
+        check("H then L: no slot bad", bad, 2'b00);
+        check_split("ROM 2.x 2732 pair", 0, h4, l4);
+        check_whole("boot1 with a slot 0 pick", 1, b1_img);
+        cpu_read(0, 100, q0);
+        check("pair word 100", q0, {h4[100], l4[100]});
       end
       default: $fatal(1, "no scenario %0d", scen);
     endcase
