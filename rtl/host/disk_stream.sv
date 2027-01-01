@@ -103,6 +103,9 @@ module disk_stream
   logic [AW-1:0] a_addr, b_addr;
   logic [7:0]    a_d, b_d, a_q, b_q;
   logic          a_we, b_we;
+`ifdef DS_RAM_MODEL
+  `include "ds_ram_model.svh"
+`else
   (* ramstyle = "M10K, no_rw_check" *) logic [7:0] mem [0:TOT*512-1];
   always_ff @(posedge clk) begin
     if (a_we) mem[a_addr] <= a_d;
@@ -112,6 +115,7 @@ module disk_stream
     if (b_we) mem[b_addr] <= b_d;
     b_q <= mem[b_addr];
   end
+`endif
 
   function automatic logic [BW-1:0] ublk(input logic [1:0] s, input logic [7:0] i);
     return (s[1] ? (s[0] ? B_HD1 : B_HD) : s[0] ? B_FD1 : {BW{1'b0}}) + {{(BW-8){1'b0}}, i};
@@ -584,7 +588,14 @@ module disk_stream
       b_d    = 8'h00;
     end
   end
-  assign h_buff_din = b_q;
+  // A drive write to the byte port B reads leaves b_q undefined: pass the new byte instead.
+  logic       byp_q;
+  logic [7:0] byp_d;
+  always_ff @(posedge clk) begin
+    byp_q <= a_we && a_addr == b_addr && !b_we;
+    byp_d <= a_d;
+  end
+  assign h_buff_din = byp_q ? byp_d : b_q;
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin

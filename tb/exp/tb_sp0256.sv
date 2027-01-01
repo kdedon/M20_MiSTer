@@ -108,39 +108,40 @@ module tb_sp0256;
       $display("SKIP: no %s", path);
       $display("PASS");
       $finish;
-    end
-    nr = $fread(raw, fd);
-    $fclose(fd);
-    check("ROM size", nr, 2048);
-    for (int i = 0; i < 2048; i++) begin
-      @(posedge clk);
-      rom_we    <= 1'b1;
-      rom_waddr <= 11'(i);
-      rom_wdata <= raw[0] == 8'h07 ?
-                   {raw[i][0], raw[i][1], raw[i][2], raw[i][3], raw[i][4], raw[i][5], raw[i][6], raw[i][7]} : raw[i];
-    end
-    @(posedge clk) rom_we <= 1'b0;
-
-    for (int i = 0; i < N_DAISY; i++) code[i] = DAISY[i];
-    run(N_DAISY, 0, 173306);
-    nbad = 0;
-    for (int i = 0; i < N_DAISY; i++)
-      if (t_take[i] != T_DAISY[i]) begin
-        if (nbad == 0) $display("daisy: allophone %0d taken at %0d, model %0d", i, t_take[i], T_DAISY[i]);
-        nbad++;
+    end else begin
+      nr = $fread(raw, fd);
+      $fclose(fd);
+      check("ROM size", nr, 2048);
+      for (int i = 0; i < 2048; i++) begin
+        @(posedge clk);
+        rom_we    <= 1'b1;
+        rom_waddr <= 11'(i);
+        rom_wdata <= raw[0] == 8'h07 ?
+                     {raw[i][0], raw[i][1], raw[i][2], raw[i][3], raw[i][4], raw[i][5], raw[i][6], raw[i][7]} : raw[i];
       end
-    check("daisy: take times off", nbad, 0);
-    check("daisy: samples", ns, 173306);
-    check("daisy: non-zero samples", nz, 139618);
-    check("daisy: hash", h, 32'h9A450018);
+      @(posedge clk) rom_we <= 1'b0;
 
-    for (int i = 0; i < N_DAISY; i++) code[i] = i < N_SCOTT ? SCOTT[i] : 8'h00;
-    run(N_SCOTT, 1000, 16387);
-    check("scott, halting: last take", t_take[N_SCOTT - 1], 15987);
-    check("scott, halting: non-zero samples", nz, 9750);
-    check("scott, halting: hash", h, 32'h2FDEAAB0);
-    check("no tick overrun", overrun, 0);
-    finish();
+      for (int i = 0; i < N_DAISY; i++) code[i] = DAISY[i];
+      run(N_DAISY, 0, 173306);
+      nbad = 0;
+      for (int i = 0; i < N_DAISY; i++)
+        if (t_take[i] != T_DAISY[i]) begin
+          if (nbad == 0) $display("daisy: allophone %0d taken at %0d, model %0d", i, t_take[i], T_DAISY[i]);
+          nbad++;
+        end
+      check("daisy: take times off", nbad, 0);
+      check("daisy: samples", ns, 173306);
+      check("daisy: non-zero samples", nz, 139618);
+      check("daisy: hash", h, 32'h9A450018);
+
+      for (int i = 0; i < N_DAISY; i++) code[i] = i < N_SCOTT ? SCOTT[i] : 8'h00;
+      run(N_SCOTT, 1000, 16387);
+      check("scott, halting: last take", t_take[N_SCOTT - 1], 15987);
+      check("scott, halting: non-zero samples", nz, 9750);
+      check("scott, halting: hash", h, 32'h2FDEAAB0);
+      check("no tick overrun", overrun, 0);
+      finish();
+    end
   end
 endmodule
 `default_nettype wire
