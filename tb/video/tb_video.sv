@@ -1,10 +1,10 @@
-// m20_video bench.  Programs the CRTC with the boot ROM's B/W and colour
+// m20_video bench.  Programs the CRTC with the boot ROM's B/W and color
 // tables through the I/O bus, fills the planes through the VRAM snoop and
 // checks, against the documented timings and a reference model of the
-// bitmap and colour rules:
+// bitmap and color rules:
 //   1. line/frame periods, sync widths and positions, active area
-//   2. every pixel of a frame in B/W, scrolled B/W, 4-colour, 8-colour
-//   3. palette entries 0..15, the ROM's 0,0,1,1 palette, the 8-colour bypass
+//   2. every pixel of a frame in B/W, scrolled B/W, 4-color, 8-color
+//   3. palette entries 0..15, the ROM's 0,0,1,1 palette, the 8-color bypass
 //   4. R15 (and R14) readback, unreadable registers float
 //   5. crt_fetch count, outputs changing only after ce_pix
 // Writes one PPM per mode to out/.
@@ -89,8 +89,8 @@ module tb_video;
     localparam logic [7:0] COL_TAB [0:13] = '{8'h28, 8'h20, 8'h22, 8'h06, 8'h10, 8'h0C, 8'h10,
                                              8'h10, 8'h00, 8'h0F, 8'h00, 8'h00, 8'h00, 8'h00};
 
-    task automatic crtc_program(input bit colour);
-        for (int r = 0; r < 14; r++) crtc_wr(5'(r), colour ? COL_TAB[r] : BW_TAB[r]);
+    task automatic crtc_program(input bit color);
+        for (int r = 0; r < 14; r++) crtc_wr(5'(r), color ? COL_TAB[r] : BW_TAB[r]);
     endtask
 
     // Reference planes.
@@ -357,25 +357,25 @@ module tb_video;
         check_frame("B/W scrolled", MBW, pal, 16);
         crtc_wr(5'd13, 8'h00);
 
-        // 3. 4-colour (code 3), ROM palette 0,0,1,1: plane 0 red.
+        // 3. 4-color (code 3), ROM palette 0,0,1,1: plane 0 red.
         cfg_code = 3'b011;
         crtc_program(1'b1);
         pal_set(4'h0, 4'h0, 4'h1, 4'h1);
         next_frame();
-        check_timing("colour", 656, 284, 6);
-        check_frame("4-colour ROM palette", MC4, pal, 0);
+        check_timing("color", 656, 284, 6);
+        check_frame("4-color ROM palette", MC4, pal, 0);
         check(fb[0][0] == 24'hFF0000, $sformatf("ROM palette (0,0) %06x, want red", fb[0][0]));
         write_ppm("out/col4.ppm");
         for (int s = 0; s < 4; s++) begin
             pal_set(4'(4 * s), 4'(4 * s + 1), 4'(4 * s + 2), 4'(4 * s + 3));
             next_frame();
-            check_frame($sformatf("4-colour palette %0d-%0d", 4 * s, 4 * s + 3), MC4, pal, 0);
+            check_frame($sformatf("4-color palette %0d-%0d", 4 * s, 4 * s + 3), MC4, pal, 0);
         end
 
-        // 8-colour (code 0).
+        // 8-color (code 0).
         cfg_code = 3'b000;
         next_frame();
-        check_frame("8-colour", MC8, pal, 0);
+        check_frame("8-color", MC8, pal, 0);
         write_ppm("out/col8.ppm");
 
         check(ungated == 0, $sformatf("%0d output changes not after ce_pix", ungated));

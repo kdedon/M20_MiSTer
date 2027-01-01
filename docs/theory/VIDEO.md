@@ -11,8 +11,8 @@ The M20 displays a 512 x 256 bitmap. An MC6845 (U78) runs with a 750 kHz
 character clock and a 16-dot character: each character fetch reads one
 16-bit word per plane from the first 16 KB of a DRAM device, and 74LS166
 shifters push the bits out at 12 MHz. The B/W board has one plane; the
-colour boards have two (4 colours through a 74LS670 palette, U88) or four
-(8 colours plus intensity, straight through U89). The CRTC's DE, HSYNC and
+color boards have two (4 colors through a 74LS670 palette, U88) or four
+(8 colors plus intensity, straight through U89). The CRTC's DE, HSYNC and
 VSYNC go through a character-wide latch to meet the shifted pixels.
 
 ### Ports
@@ -51,7 +51,7 @@ wr_crtc` so a write is applied in exactly one clock.
  vram_* ---> [m20_vplane x4] plane_q[0..3] -----------+
                  |                                    v
             step_q, c_de --> crt_fetch        [m20_vid_out]
-                                              sh0..sh3 (74LS166) --> colour --> pixel register (74S163)
+                                              sh0..sh3 (74LS166) --> color ---> pixel register (74S163)
                                               de_q hs_q vs_q hb_q vb_q (character latch) --> sync register
 ```
 
@@ -104,17 +104,17 @@ Syncs, blanks and pixels share the two-dot delay after the CRTC step.
 ### Pixel path (`m20_vid_out`)
 
 At `load` the four shifters take the plane words; at every other `ce_pix`
-they shift left. The colour of the current dot comes from the MSBs:
+they shift left. The color of the current dot comes from the MSBs:
 
 | mode (`cfg_code`) | rule |
 |---|---|
 | BW = 1 | plane 0 bit: white |
-| BW = 0, COL4^8 = 1 (4 colours) | `entry = pal_q[{p0, p1}]`; entry bit 0 = R, 1 = G, 2 = B, 3 = bright |
-| BW = 0, COL4^8 = 0 (8 colours) | plane 0 = G, plane 1 = B, plane 2 = R, plane 3 = bright (U89 bypass) |
+| BW = 0, COL4^8 = 1 (4 colors) | `entry = pal_q[{p0, p1}]`; entry bit 0 = R, 1 = G, 2 = B, 3 = bright |
+| BW = 0, COL4^8 = 0 (8 colors) | plane 0 = G, plane 1 = B, plane 2 = R, plane 3 = bright (U89 bypass) |
 
 A lit channel is 0xFF; an unlit one is 0x00, or 0x55 with bright (bright
-lightens the dark channels of the PCOS colours). The pixel register
-(74S163, cleared by blanking) stores the colour gated by the latched DE,
+lightens the dark channels of the PCOS colors). The pixel register
+(74S163, cleared by blanking) stores the color gated by the latched DE,
 and the sync register stores the latched HS, VS, HB, VB in the same
 clock; outputs change only on `ce_pix`.
 
@@ -134,9 +134,9 @@ Palette writes (`cs_pal`) land in `pal_q[wreg_q]` with `wdata_q[3:0]`; the
 74LS670 has no reset.
 
 Frame timing with the boot ROM's tables, checked by the bench: B/W 640
-dots x 275 lines (HSync 5 characters wide, at dot 544), colour 656 x 284
+dots x 275 lines (HSync 5 characters wide, at dot 544), color 656 x 284
 (HSync 6 characters); lines at 18.75 kHz in B/W, 12 MHz / 656 = 18.29 kHz
-in colour; 8192 fetches per frame.
+in color; 8192 fetches per frame.
 
 ## 5. Timing and resources
 
@@ -153,11 +153,11 @@ limit.
 | bright level 0x55, lit 0xFF | monitor levels are a choice |
 | HSYNC/VSYNC polarity active High at the core output | from the 75451 drivers; `video_mixer` takes either |
 | unreadable CRTC registers read 0xFF | the netlist's `DO_VALID`; the bench expects it |
-| palette and 4-colour entry bit order | from the board's 74LS670/U89 wiring, checked against the ROM's 0,0,1,1 palette reading red |
+| palette and 4-color entry bit order | from the board's 74LS670/U89 wiring, checked against the ROM's 0,0,1,1 palette reading red |
 
 ## 7. Verification
 
 | bench | checks |
 |---|---|
-| `tb/video/tb_video.sv` (`make tb-video`) | programs the CRTC with the boot ROM's B/W and colour tables through the I/O port, fills the planes through the snoop, and checks line and frame periods, sync widths and positions, the active area (256 lines x 512 pixels); every pixel of a frame against a reference model in B/W, scrolled B/W, 4-colour and 8-colour; palette entries 0-15, the ROM's palette, the 8-colour bypass; R15/R14 readback and floating registers; the `crt_fetch` count (32 x 256); outputs changing only after `ce_pix`. Writes one PPM per mode |
+| `tb/video/tb_video.sv` (`make tb-video`) | programs the CRTC with the boot ROM's B/W and color tables through the I/O port, fills the planes through the snoop, and checks line and frame periods, sync widths and positions, the active area (256 lines x 512 pixels); every pixel of a frame against a reference model in B/W, scrolled B/W, 4-color and 8-color; palette entries 0-15, the ROM's palette, the 8-color bypass; R15/R14 readback and floating registers; the `crt_fetch` count (32 x 256); outputs changing only after `ce_pix`. Writes one PPM per mode |
 | `tb/core/tb_core.sv` | frames of the whole machine to PPM |

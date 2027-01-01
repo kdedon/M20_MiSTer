@@ -1,12 +1,12 @@
 // M20 pixel path: the CRT data-out
 // latch and 74LS166 shifters (U124/U145, one per plane), the 74LS670
-// palette (U88), the 74LS244 8-colour bypass (U89) and the 74S163 pixel
+// palette (U88), the 74LS244 8-color bypass (U89) and the 74S163 pixel
 // register (U61, cleared by blanking).
 //
 // Per character (16 ce_pix), with `load` = the ce_pix that starts it:
 //   load:      shifters <= plane words; char latch <= {de, hs, vs, hb, vb}.
 //              Pixel register takes the previous character's last pixel.
-//   load+k:    pixel register <= colour(shifter MSBs) gated by the latched
+//   load+k:    pixel register <= color(shifter MSBs) gated by the latched
 //              DE; sync register <= char latch; shifters << 1.
 // So pixel k (k = 0 leftmost = word bit 15) of a character leaves the
 // pixel register on the (k+1)-th ce_pix after its load, together with that
@@ -14,12 +14,12 @@
 //
 // Modes from the configuration code {BW, 32/128, COL4^8}:
 //   BW = 1:           plane 0, 1 = white.
-//   BW = 0, D5 = 1:   4 colours: entry = 2*plane0 + plane1, entry bit 0 = R,
+//   BW = 0, D5 = 1:   4 colors: entry = 2*plane0 + plane1, entry bit 0 = R,
 //                     1 = G, 2 = B, 3 = bright.
-//   BW = 0, D5 = 0:   8 colours: plane0 = G, plane1 = B, plane2 = R,
+//   BW = 0, D5 = 0:   8 colors: plane0 = G, plane1 = B, plane2 = R,
 //                     plane3 = bright.
 // Intensity: a lit channel is 0xFF; an unlit channel is 0x00, or 0x55 with
-// bright (bright only lightens the PCOS colours).
+// bright (bright only lightens the PCOS colors).
 `default_nettype none
 
 module m20_vid_out (

@@ -65,7 +65,7 @@ The APB cannot bypass that PROM: the bus carries pre-PROM SN/A14/A15, and the TA
 
 For I/O cycles (`MIOON`), the PAL must drive bus A14 = A15 = 0, or the motherboard decoder (NOR A11–A15, P §1) would not respond to 8086 port 0x40A0 etc. [M].
 
-The two jumpers probably select a top-of-memory cut-off or a colour/B-W variant (§2.3 conflict C3) [L].
+The two jumpers probably select a top-of-memory cut-off or a color/B-W variant (§2.3 conflict C3) [L].
 
 ### 1.3 PL42: PAL16R6 state sequencer. Pinout legible on S2 [H]
 
@@ -125,7 +125,7 @@ ST2 = 1 for every memory cycle independently confirms the I-space translation in
 | 00000 – top of RAM | M20 DRAM, contiguous in 16 KB pages, video plane(s) skipped | `ram+0x4000` linear to `ram_size-0x4001` | F `CBA6–CC93`: sizes RAM by writing 0x55AA at seg 0x0400, 0x0800, … until a page fails (starts at 16 KB; size = 16·n+16 KB, stored at `0:0460`). Then an address-in-data pattern test (aliasing ⇒ "FAIL", non-fatal). Boot sector loaded to `0000:8000` (F `D220`) | H (contiguous), M (exact mapping §2.2) |
 | top … DFFFF | Nothing: reads 0xFF/0xFFFF, writes ignored | unmapped | Required so the sizing loop stops | M |
 | E0000–E3FFF | Video plane 0 (DRAM0 0000 = PCOS <3>0000) | VRAM | D `CONIO.BIN` 0x1491/0x1500: `VRAM_SEG = E000`. D `E0.BIN` E0000–E3FFF = screen bitmap | H |
-| E4000–EFFFF | Colour planes 1–3 (= <3>4000/8000/C000), absent on B/W | **missing** | D `CONIO.BIN` 0x1118 (`add di,4000h` per plane), 0x1C41 (clears `E000:4000` onward). `E0.BIN` (B/W machine): all 0xFF | M |
+| E4000–EFFFF | Color planes 1–3 (= <3>4000/8000/C000), absent on B/W | **missing** | D `CONIO.BIN` 0x1118 (`add di,4000h` per plane), 0x1C41 (clears `E000:4000` onward). `E0.BIN` (B/W machine): all 0xFF | M |
 | F0000–F3FFF | **Alias of 00000–03FFF** (IVT, BIOS data) | `highram` = `ram+0x4000` | F uses CS-relative data everywhere (`cs:0460`, `cs:04D8`, …) and puts SS = CS = F000. `F0.BIN` 0x0000 = IVT (`CACB:F000` entries) | H |
 | F4000–F7FFF | Video plane 0 (same as E0000) | VRAM | F `D8DC` sets `cs:04D8` = 0x4000 (screen base). `D790` uses ES = F000. Scroll at `D9A4` | H |
 | F8000–FBFFF | Nothing (0xFF) | unmapped | `F0.BIN` 0x8000–0xBFFF all 0xFF | M |
@@ -161,7 +161,7 @@ Memory cycles always use **status 1100 (I-space)** (§1.4). Let n = 8086 A19–A
 | 4-col 128K | 1–7, 9–31, then 24, 25 | 30 |
 | 8-col 128K | 1–7, 9–15, 17–31, then 24–26 | 29 |
 
-- Every configuration yields **contiguous, non-aliased RAM that skips exactly the colour planes**. That is what the 8086 memory test requires.
+- Every configuration yields **contiguous, non-aliased RAM that skips exactly the color planes**. That is what the 8086 memory test requires.
 - No D-space or identity mapping does this. D<0>4000 = expansion RAM, and "No expansion" D<1>C000 aliases block 4.
 - The <8>/<9> choice for n = 2 is interchangeable with <A>/<9>: identical PROM contents.
 
@@ -169,9 +169,9 @@ Memory cycles always use **status 1100 (I-space)** (§1.4). Let n = 8086 A19–A
 
 | # | Item | MAME | This spec | Resolution needed |
 |---|---|---|---|---|
-| C1 | 8086 RAM layout | Linear over MAME's RAM buffer + 0x4000, config-independent | Through the M20 PROM. Equals MAME for B/W 128K-card machines; skips colour planes otherwise; 32K cards differ | Implement via the core's PROM function with ST2 = 1 |
-| C2 | Colour planes at E4000–EFFFF | Not mapped | Mapped to <3>4000… | CONIO.BIN uses them |
-| C3 | Top-of-memory cut-off | `ram_size − 0x4000` | Page 0x1F guessed "none". In the 4/8-colour 128K configs, PROM aliases begin at pages 30/29, which the ROM test would flag. Possibly what jumpers G11/G12 select | PL40 dump or jumper silkscreen |
+| C1 | 8086 RAM layout | Linear over MAME's RAM buffer + 0x4000, config-independent | Through the M20 PROM. Equals MAME for B/W 128K-card machines; skips color planes otherwise; 32K cards differ | Implement via the core's PROM function with ST2 = 1 |
+| C2 | Color planes at E4000–EFFFF | Not mapped | Mapped to <3>4000… | CONIO.BIN uses them |
+| C3 | Top-of-memory cut-off | `ram_size − 0x4000` | Page 0x1F guessed "none". In the 4/8-color 128K configs, PROM aliases begin at pages 30/29, which the ROM test would flag. Possibly what jumpers G11/G12 select | PL40 dump or jumper silkscreen |
 | C4 | HW1 "7FFA/7FFC" vs Z8001 "3FFA/3FFC" | Both mapped literally | Same bus address. The 8086's port 0x7FFA reaches the bus as 0x3FFA because PL40 forces bus A14/A15 = 0 on I/O. The 74LS133 decodes A3–A13 = 1 plus A1/A2; A14 is not decoded. HW1 quotes the 8086 view | 74LS133 pin trace (help wanted) |
 | C5 | 8086 I/O window | 0x4000–0x4FFF only | Probably 0x4000–0x7FFF → bus 0x0000–0x3FFF. Ports with A14 = 0 are unknown. Firmware/DOS only use 0x4000–0x41CE, 0x4802–0x4866 and 0x7FFA | Low impact |
 | C6 | 8086 stop | HALT line; restart pulses reset | Run latch cleared ⇒ 8086 **held in RESET** while it does not own the bus (`RESE0` = 8086 RESET pin) | Same software-visible behaviour |
@@ -253,8 +253,8 @@ Other NMI cases: R12 neither DEAD nor C01D → `nmi_halt` path (Z 0x7CA).
 >    - which address lines go into the 74LS133 (NEDL) and the A1/A2 gating for 0x3FFA/0x3FFC;
 >    - what drives bus ST1, R/W, B/W, N/S and A0;
 >    - what drives 8284 pin 3 (/AEN1, net `AEN10`) and PL42 pin 12 (`MEMGR`).
-> 4. **Jumper G11/G12 settings** used with 128 KB, 32K-card, 128K-card and colour machines.
-> 5. A **memory dump** from MS-DOS `DEBUG` on a colour or 512 KB M20 with the APB (`D 7000:C000`, `D E000:4000`), plus the "Memory Test" result line at power-on.
+> 4. **Jumper G11/G12 settings** used with 128 KB, 32K-card, 128K-card and color machines.
+> 5. A **memory dump** from MS-DOS `DEBUG` on a color or 512 KB M20 with the APB (`D 7000:C000`, `D E000:4000`), plus the "Memory Test" result line at power-on.
 
 ## 5. Implementation effort in the MiSTer core
 
@@ -269,9 +269,9 @@ Other NMI cases: R12 neither DEAD nor C01D → `nmi_halt` path (Z 0x7CA).
 | INTA path | NVI-priority latch at first INTA; second INTA → reuse the core's VI-ack / NVI-ack logic (two 8259 /INTA pulses, D0 = 0); undriven ⇒ 0xFF | 1–2 d |
 | Floppy format | MS-DOS disks are PC 360K (40 × 2 × 9 × 512 MFM). The disk-stream layer must synthesize 9-sector 512-byte tracks and allow 40 cylinders | 2–3 d |
 | OSD | "APB fitted" option (no NMI on the 0x3FFA probe when absent) | <0.5 d |
-| Verification | APB POST screen ("M20 Power on Test Results"), DOS 2.0 boot, CONIO colour, return-to-PCOS (key 0x90) | 1–2 wk |
+| Verification | APB POST screen ("M20 Power on Test Results"), DOS 2.0 boot, CONIO color, return-to-PCOS (key 0x90) | 1–2 wk |
 
-**Total: about 3–5 weeks.** `core_readiness.md` says 2–3 wk; the extra time is the 360K floppy format and colour/RAM-config verification.
+**Total: about 3–5 weeks.** `core_readiness.md` says 2–3 wk; the extra time is the 360K floppy format and color/RAM-config verification.
 
 Resource impact: an 8086 core plus glue is about 3–8 k ALMs. That fits next to the Z8001 (about 4.7 k) in the 5CSEBA6.
 
